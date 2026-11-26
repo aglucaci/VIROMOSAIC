@@ -13,8 +13,8 @@ from ._version import __version__
 from .data.mosaic import MosaicData
 from .pl.figure import Figure, html_document
 
-SECTIONS = ("overview", "quality_control", "taxonomy", "diversity", "composition", "community", "multiomics",
-            "methods")
+SECTIONS = ("overview", "quality_control", "taxonomy", "diversity", "composition", "community", "phylogenetics",
+            "longitudinal", "spatial", "genomics", "multiomics", "methods")
 
 
 def _esc(x) -> str:
@@ -36,6 +36,13 @@ def _table(df: pd.DataFrame, num_cols=()) -> str:
             cells.append(f"<td{cls}>{_esc(v)}</td>")
         rows.append("<tr>" + "".join(cells) + "</tr>")
     return f'<table class="vm-table"><thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
+
+
+def vm_top_feature(data: MosaicData, mod) -> str:
+    from . import tl
+
+    P = tl.prevalence(data, modality=mod.name)
+    return str(P.sort_values("prevalence", ascending=False)["feature_id"].iloc[0])
 
 
 def create(data: MosaicData, *, sections=SECTIONS, output="viromosaic_report.html", title: str | None = None,
@@ -167,6 +174,36 @@ def create(data: MosaicData, *, sections=SECTIONS, output="viromosaic_report.htm
             parts.append(fig(pl.beta_matrix(data, groupby=groupby),
                              "Pairwise dissimilarities, grouped and clustered (average linkage)."))
 
+    if "phylogenetics" in sections and data.phylogenies:
+        parts.append("<h2>Evolutionary relationships</h2>")
+        parts.append(fig(pl.phylogeny(data, groupby=groupby, modality=mod.name),
+                         "Precomputed phylogeny with per-tip prevalence, abundance, family and predicted host. "
+                         "Click a branch to select the clade everywhere and see its summary; double-click to collapse."))
+    obs_cols = data.obs_table().columns
+    if "longitudinal" in sections and {"participant_id", "timepoint"} <= set(obs_cols):
+        obs_ = data.obs_table()
+        multi = obs_.dropna(subset=["participant_id", "timepoint"]).duplicated(["participant_id", "timepoint"]).any()
+        within = groupby if (multi and groupby and groupby in obs_cols) else None
+        if not multi or within:
+            parts.append("<h2>Longitudinal dynamics</h2>")
+            top = vm_top_feature(data, mod)
+            parts.append(fig(pl.trajectories(data, feature=top, within=within, groupby=groupby, modality=mod.name),
+                             f"Abundance of the most prevalent feature ({top}) per participant over time" +
+                             (f", separately per {within}" if within else "") + ". Open circles on the axis mark visits "
+                             "without a sample; these are never drawn as zero."))
+            parts.append(fig(pl.detection_timeline(data, top=15, within=within, groupby=groupby, modality=mod.name),
+                             "Detection state of the 15 most persistent features at every expected visit."))
+    if "spatial" in sections and {"latitude", "longitude"} <= set(obs_cols):
+        parts.append("<h2>Spatial distribution</h2>")
+        rich = "richness" if "richness" in data.samples.columns else None
+        parts.append(fig(pl.geo_map(data, value=rich),
+                         "Sampling locations (bubble area ∝ samples" + (", colour = mean richness" if rich else "") +
+                         "). Detection at a location is not evidence of infection there."))
+    if "genomics" in sections and (getattr(data, "alignments", None) or getattr(data, "selection", None)):
+        parts.append("<h2>Genomes, alignments and selection</h2>")
+        for name in list(getattr(data, "alignments", {}) or {})[:2]:
+            parts.append(fig(pl.alignment(data, name=name),
+                             f"Multiple sequence alignment {name}: conservation, gaps and site-level selection where available."))
     if "multiomics" in sections:
         others = [n for n, m in data.modalities.items() if n != mod.name]
         if others or data.associations:

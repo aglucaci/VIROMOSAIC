@@ -6,7 +6,7 @@ VIROMOSAIC takes the output of any viral discovery pipeline (an abundance matrix
 metadata you have), attaches arbitrary extra data layers, and produces linked, interactive
 views and publication figures. It does not depend on any particular upstream pipeline.
 
-> Status: **0.3.0.dev0, pre-alpha.** The Python core, data model, analyses, static export,
+> Status: **0.4.0.dev0, pre-alpha.** The Python core, data model, analyses, static export,
 > linked HTML explorer, reports and CLI work and are tested. Several parts of the design are
 > not built yet; see [ROADMAP.md](ROADMAP.md).
 
@@ -117,6 +117,37 @@ explorer.bus.on(b => console.log([...b.samples]));
 
 Development: `npm install && npm run build` (type-check, emit `dist/`, rebuild the bundle), `npm test`.
 
+## Evolution, genomes, time and space
+
+```python
+data.add_phylogeny("vOTUs.nwk")                       # Newick or Nexus; precomputed, not inferred here
+vm.pl.phylogeny(data, groupby="site", root="midpoint", layout="circular")
+data.tree().reroot(outgroup=["vOTU_1"]).prune(keep).to_newick()   # vm.phylo.Tree utilities
+
+data.add_genomes("vOTUs.fasta"); data.add_annotations("genes.gff3")
+data.add_coverage("S1.bedgraph"); data.add_variants("calls.vcf")
+data.add_alignment("capsid_codon.fasta")
+data.add_selection("capsid.FEL.json", seqid="vOTU_1", offset=2051, alignment="capsid_codon")
+vm.pl.genome(data, feature="vOTU_1")                  # genes by function, GC, coverage, variants, selection
+vm.pl.alignment(data)                                 # conservation, information, site selection
+
+vm.pl.trajectories(data, feature="vOTU_7", within="site", groupby="cohort")
+vm.pl.detection_timeline(data, within="site")         # detected / not detected / missing / not assayed / not sampled
+vm.pl.geo_map(data, value="richness", boundaries="regions.geojson")
+vm.pl.anatomy(data, svg="body_map.svg", region="site", value="detection:vOTU_7")
+```
+
+- Selecting a clade in the tree selects its viruses in every other view, and the tree shows the
+  clade's prevalence per group, predicted hosts and families.
+- Longitudinal views draw every expected visit. A visit with no sample, a sample not assayed in
+  that modality, and a missing or below-detection measurement are each shown differently, and
+  none is shown as zero.
+- Several samples per participant and visit (e.g. body sites) must be separated with `within=`
+  rather than silently merged.
+- Maps and anatomy show where a virus was *detected in samples*, not where it infects.
+- No basemap or remote resource is fetched. SVGs are sanitised (scripts and inline handlers
+  removed).
+
 ## Exploring: filters, selections, bookmarks, notebooks
 
 Pages built from a dataset (`vm.explore`, `vm.Dashboard`, `vm.report.create`) include:
@@ -169,8 +200,10 @@ viewer.save_selection("core")       # also appears in the widget's Saved list
 | `vm.pp` | `filter_features`, `normalize` (relative abundance, CPM, TPM, log1p, CLR), `detection_threshold` |
 | `vm.tl` | alpha and beta diversity (pairwise-complete when cells are missing), PCoA, PCA, UMAP, prevalence with Wilson CIs, exact rarefaction, accumulation, feature sets / intersections, `block_summary` |
 | `vm.stats` | Spearman/Pearson associations with n, CI, BH/Bonferroni q; group comparisons; PERMANOVA |
-| `vm.pl` | `heatmap`, `embedding`, `scatter`, `composition`, `diversity`, `prevalence`, `rank_abundance`, `rarefaction`, `accumulation`, `upset`, `beta_matrix`, `modality_comparison`, `associations`, `custom` |
+| `vm.pl` | `heatmap`, `tiled_heatmap`, `embedding`, `scatter`, `composition`, `diversity`, `prevalence`, `rank_abundance`, `rarefaction`, `accumulation`, `upset`, `beta_matrix`, `modality_comparison`, `associations`, `phylogeny`, `genome`, `alignment`, `trajectories`, `detection_timeline`, `geo_map`, `anatomy`, `custom` |
 | `vm.server`, `vm.serve` | FastAPI server: Arrow endpoints, tile pyramid (`vm.tiles.TilePyramid`), served explorer |
+| `vm.phylo` | Newick/Nexus parsing, rerooting (outgroup, midpoint), pruning, collapsing, ladderising, layouts |
+| `vm.io.genomics` | VCF (per-sample AF), bedGraph / samtools depth, FASTA/PHYLIP/Stockholm/NEXUS alignments, HyPhy JSON |
 | `vm.widgets` | `Explorer` Jupyter widget (anywidget) with two-way selection, filter and bookmark sync |
 | `vm.Dashboard`, `vm.explore` | linked multi-view pages; optional loopback HTTP server |
 | `vm.report` | single-file interactive HTML report with methods, software versions and checksums |
@@ -194,7 +227,10 @@ python -m pytest
 - Dense tiles are ~1.3 MB each, which is fine locally but not tuned for remote servers.
 - HTML outputs embed their data. Do not share them for controlled-access datasets.
   `serve` binds to 127.0.0.1 by default, has no authentication, and warns if you bind elsewhere.
-- No phylogeny, genome, spatial or temporal views yet.
+- HyPhy JSON layouts differ between versions; parsing is checked against hand-written fixtures,
+  not yet against a corpus of real outputs.
+- Trees render with Canvas 2D (comfortable to ~2×10⁴ tips); the anatomy view's PNG button is not
+  available (use the static export, which shows region values).
 - The notebook widget has been tested against a simulated widget model, not yet inside a
   real JupyterLab/VS Code frontend.
 

@@ -23,6 +23,47 @@ _FAMILIES = [
 _REALM = {"DNA": "Duplodnaviria", "RNA": "Riboviria", "unknown": None}
 
 
+def random_tree(names, groups, rng, n_clades: int = 24):
+    """Random rooted tree whose deep structure follows ``groups`` (e.g. families), with branch
+    lengths and bootstrap-like support. Returns (newick, clade index per name)."""
+    names = list(names)
+    groups = np.asarray(groups)
+    clade = np.zeros(len(names), int)
+    k = 0
+    subtrees = []
+    for g in np.unique(groups):
+        members = np.flatnonzero(groups == g)
+        for chunk in np.array_split(rng.permutation(members), max(1, len(members) // 40)):
+            clade[chunk] = k
+            k += 1
+            nodes = [f"{names[i]}:{rng.gamma(2, 0.05):.4f}" for i in chunk]
+            while len(nodes) > 1:
+                a, b = sorted(rng.choice(len(nodes), 2, replace=False))
+                merged = f"({nodes[a]},{nodes[b]}){int(rng.integers(40, 101))}:{rng.gamma(2, 0.03):.4f}"
+                nodes = [n for i, n in enumerate(nodes) if i not in (a, b)] + [merged]
+            subtrees.append(nodes[0])
+    while len(subtrees) > 1:
+        a, b = sorted(rng.choice(len(subtrees), 2, replace=False))
+        merged = f"({subtrees[a]},{subtrees[b]}){int(rng.integers(60, 101))}:{rng.gamma(2, 0.1):.4f}"
+        subtrees = [n for i, n in enumerate(subtrees) if i not in (a, b)] + [merged]
+    return subtrees[0].rsplit(":", 1)[0] + ";", clade
+
+
+BODY_SITES_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300" font-family="sans-serif" font-size="9">
+  <title>Schematic body sites (illustrative)</title>
+  <g fill="#f4f4f2" stroke="#9aa0a6" stroke-width="1.2">
+    <circle cx="100" cy="40" r="26"/>
+    <rect x="62" y="70" width="76" height="120" rx="22"/>
+    <rect x="40" y="78" width="18" height="96" rx="9"/><rect x="142" y="78" width="18" height="96" rx="9"/>
+    <rect x="70" y="188" width="24" height="96" rx="11"/><rect x="106" y="188" width="24" height="96" rx="11"/>
+  </g>
+  <ellipse id="oral" cx="100" cy="52" rx="10" ry="6"/>
+  <path id="gut" d="M80 120 q20 -14 40 0 q8 18 -6 30 q-14 10 -28 0 q-14 -12 -6 -30z"/>
+  <rect id="skin" x="142" y="96" width="18" height="40" rx="9"/>
+  <g fill="#6b7280"><text x="114" y="49">oral</text><text x="70" y="168">gut</text><text x="162" y="118">skin</text></g>
+</svg>"""
+
+
 def synthetic(n_participants: int = 40, visits: int = 3, n_features: int = 600, sites=("gut", "oral", "skin"),
               seed: int = 0, with_rna: bool = True, with_proteomics: bool = True,
               missing_rate: float = 0.002) -> MosaicData:
@@ -69,11 +110,14 @@ def synthetic(n_participants: int = 40, visits: int = 3, n_features: int = 600, 
     # ---------------- DNA abundance: site + cohort structure, persistence over visits
     S, F = len(samples), n_features
     site_aff = {s: rng.normal(0, 1.5, F) for s in sites}
+    tree, clade_of = random_tree(fids, fam_idx, rng)
+    # clade-level site preference so that phylogenetically related viruses share habitats
+    clade_aff = {s: rng.normal(0, 1.2, clade_of.max() + 1)[clade_of] for s in sites}
     cohort_aff = {c: rng.normal(0, 0.6, F) for c in ("A", "B")}
     base = rng.normal(-2.5, 1.5, F)
     part_aff = {p: rng.normal(0, 1.0, F) for p in pids}
     coh = samples["participant_id"].map(participants["cohort"]).to_numpy()
-    logit = np.stack([base + site_aff[s] + cohort_aff[c] + part_aff[p]
+    logit = np.stack([base + site_aff[s] + cohort_aff[c] + part_aff[p] + clade_aff[s]
                       for s, c, p in zip(samples["site"], coh, samples["participant_id"])])
     present = rng.random((S, F)) < 1 / (1 + np.exp(-logit))
     mu = np.exp(rng.normal(3, 1.5, F))[None, :] * (samples["sequencing_depth"].to_numpy()[:, None] / 2e6)
@@ -82,20 +126,27 @@ def synthetic(n_participants: int = 40, visits: int = 3, n_features: int = 600, 
     states[rng.random((S, F)) < missing_rate] = ObsState.MISSING
     low = (counts > 0) & (counts < 3) & (rng.random((S, F)) < 0.5)
     states[low] = ObsState.BELOW_DETECTION
+    clinics = {"C1": (40.7646, -73.9545), "C2": (51.5246, -0.1340), "C3": (-33.8886, 151.1873)}
+    clinic = rng.choice(list(clinics), size=n_participants)
+    participants["clinic"] = clinic
+    samples["latitude"] = samples["participant_id"].map(lambda p: clinics[participants.at[p, "clinic"]][0])
+    samples["longitude"] = samples["participant_id"].map(lambda p: clinics[participants.at[p, "clinic"]][1])
+    # a fraction of planned visits were never sampled (explicit gaps for longitudinal views)
+    skipped = rng.random(len(samples)) < 0.04
     data = MosaicData()
-    data.add_metadata(samples, entity="sample")
+    data.add_metadata(samples[~skipped], entity="sample")
     data.add_metadata(participants, entity="participant")
     data.add_metadata(features, entity="feature")
     dna = pd.DataFrame(counts.astype(float), index=samples.index, columns=fids).astype(object)
     dna = dna.mask(states == ObsState.MISSING, "NA").mask(states == ObsState.BELOW_DETECTION, "<LOD")
-    data.add_modality("viral_dna", dna, orientation="samples_by_features")
+    data.add_modality("viral_dna", dna[~skipped], orientation="samples_by_features")
     # ---------------- RNA: transcriptionally active subset, RNA genomes boosted
     if with_rna:
         activity = rng.beta(0.6, 2.0, F) * np.where(features["genome_type"].eq("RNA"), 3.0, 1.0)
         rna = rng.poisson(counts * activity[None, :] * 0.5 + (features["genome_type"].eq("RNA").to_numpy() * present * rng.poisson(5, (S, F))))
         rna = pd.DataFrame(rna.astype(float), index=[f"{s}_RNA" for s in samples.index], columns=fids)
         drop = samples.index[(samples["site"] == sites[-1]) & (samples["timepoint"] == visits)]
-        rna = rna.drop(index=[f"{s}_RNA" for s in drop])
+        rna = rna.drop(index=[f"{s}_RNA" for s in drop.union(samples.index[skipped])])
         smap = pd.Series([i.removesuffix("_RNA") for i in rna.index], index=rna.index)
         data.add_modality("viral_rna", rna, sample_map=smap, orientation="samples_by_features")
     # ---------------- proteomics: some proteins track specific viruses
@@ -111,9 +162,11 @@ def synthetic(n_participants: int = 40, visits: int = 3, n_features: int = 600, 
         run = [f"MS{i:04d}" for i in range(S)]
         pm = pd.DataFrame(prot, index=run, columns=pid).astype(object)
         pm = pm.mask(rng.random(pm.shape) < 0.03, "NA")
-        data.add_modality("proteomics", pm, feature_type="protein", measurement="log2_intensity",
-                          sample_map=pd.Series(samples.index.to_numpy(), index=run), orientation="samples_by_features")
+        data.add_modality("proteomics", pm[~skipped], feature_type="protein", measurement="log2_intensity",
+                          sample_map=pd.Series(samples.index.to_numpy(), index=run)[~skipped],
+                          orientation="samples_by_features")
         data.uns["synthetic_truth"] = {"protein_virus_pairs": [[pid[j], fids[f]] for j, f in enumerate(top)]}
+    data.add_phylogeny(tree, name="vOTU_tree")
     data.uns["synthetic"] = True
     data.provenance.record("datasets.synthetic", dict(n_participants=n_participants, visits=visits,
                                                       n_features=n_features, sites=list(sites), seed=seed))
@@ -167,4 +220,94 @@ def synthetic_large(n_samples: int = 10_000, n_features: int = 100_000, density:
     data.uns["synthetic"] = True
     data.provenance.record("datasets.synthetic_large", dict(n_samples=n_samples, n_features=n_features,
                                                             density=density, seed=seed), nnz=int(X.nnz))
+    return data
+
+
+_PRODUCTS = ["major capsid protein", "portal protein", "terminase large subunit", "tail fiber protein", "baseplate protein",
+             "DNA polymerase", "DNA helicase", "primase", "endolysin", "holin", "integrase", "phoH-like protein",
+             "hypothetical protein", "hypothetical protein", "hypothetical protein", "tape measure protein"]
+
+
+def add_synthetic_genomics(data: MosaicData, n_genomes: int = 3, n_aligned: int = 40, seed: int = 0) -> MosaicData:
+    """Attach synthetic genomes, gene annotations, coverage, variants, a codon alignment of the
+    major capsid gene and FEL-like site results for demos and tests. Everything is simulated."""
+    from .io.genomics import Alignment
+
+    rng = np.random.default_rng(seed)
+    mod = data.modality()
+    P = (mod.layer("raw") > 0).sum(axis=0).A1
+    feats = list(mod.var_names[np.argsort(-P)[:n_genomes]])
+    ann_rows, cov_rows, var_rows = [], [], []
+    for fid in feats:
+        L = int(rng.integers(18_000, 46_000))
+        gc = float(data.features.at[fid, "gc_content"]) if "gc_content" in data.features.columns else 0.45
+        seq = "".join(rng.choice(list("GCAT"), L, p=[gc / 2, gc / 2, (1 - gc) / 2, (1 - gc) / 2]))
+        data.genomes[fid] = seq
+        pos, k = int(rng.integers(50, 200)), 0
+        while pos < L - 400:
+            glen = int(rng.integers(100, 500)) * 3
+            end = min(L, pos + glen - 1)
+            strand = "+" if rng.random() < 0.75 else "-"
+            prod = "major capsid protein" if k == 2 else str(rng.choice(_PRODUCTS))
+            gid = f"{fid}_{k + 1}"
+            ann_rows.append({"seqid": fid, "source": "synthetic", "type": "CDS", "start": pos, "end": end, "score": ".",
+                             "strand": strand, "phase": "0", "attributes": f"ID={gid};product={prod}", "ID": gid,
+                             "Name": gid, "product": prod, "gene": None})
+            pos = end + int(rng.integers(5, 120))
+            k += 1
+        smod = mod.aligned(data.samples.index, "raw")
+        j = mod.var_names.get_loc(fid)
+        col = smod.X[:, j].toarray().ravel()
+        # a fixed set of polymorphic sites; each sample carries a subset at its own frequency
+        poly = np.sort(rng.choice(np.arange(1, L), 30, replace=False))
+        poly_alt = {int(q): str(rng.choice([b for b in "ACGT" if b != seq[q - 1]])) for q in poly}
+        for sid, depth_reads in zip(data.samples.index, col):
+            if depth_reads <= 0:
+                continue
+            mean_depth = depth_reads * 150 / L * 200   # synthetic counts are low; scale to typical depths
+            start = 0
+            prof = np.exp(np.convolve(rng.normal(0, 0.3, L // 100 + 1), np.ones(5) / 5, "same"))
+            for w, f in enumerate(prof):
+                end = min(L, start + 100)
+                cov_rows.append({"seqid": fid, "start": start, "end": end, "value": float(mean_depth * f), "sample": sid})
+                start = end
+                if start >= L:
+                    break
+            for vpos in poly[rng.random(len(poly)) < 0.25]:
+                vpos = int(vpos)
+                var_rows.append({"seqid": fid, "pos": vpos, "ref": seq[vpos - 1], "alt": poly_alt[vpos],
+                                 "sample": sid, "af": float(rng.beta(0.8, 2.5)), "dp": int(mean_depth), "type": "snv"})
+    ann = pd.DataFrame(ann_rows)
+    data.annotations = ann if data.annotations is None else pd.concat([data.annotations, ann], ignore_index=True)
+    data.coverage = pd.DataFrame(cov_rows)
+    data.variants = pd.DataFrame(var_rows)
+    # codon alignment of the capsid gene across related vOTUs + FEL-like site results
+    cap = ann[(ann["seqid"] == feats[0]) & (ann["product"] == "major capsid protein")].iloc[0]
+    n_cod = (int(cap.end) - int(cap.start) + 1) // 3
+    anc = data.genomes[feats[0]][int(cap.start) - 1:int(cap.start) - 1 + n_cod * 3]
+    omega = np.where(rng.random(n_cod) < 0.05, rng.uniform(2, 6, n_cod), rng.beta(1, 6, n_cod))
+    names = [feats[0]] + [f for f in mod.var_names if f not in feats][: n_aligned - 1]
+    seqs = []
+    for i, nm in enumerate(names):
+        s = list(anc)
+        for c_ in range(n_cod):
+            if i and rng.random() < 0.08 * min(omega[c_], 3) + 0.04:
+                p3 = c_ * 3 + int(rng.integers(0, 3))
+                s[p3] = str(rng.choice([b for b in "ACGT" if b != s[p3]]))
+        if i and rng.random() < 0.3:
+            g0 = int(rng.integers(0, n_cod - 10)) * 3
+            s[g0:g0 + 9] = "-" * 9
+        seqs.append("".join(s))
+    data.alignments["capsid"] = Alignment(names, seqs, "dna", {})
+    alpha = rng.gamma(2, 0.5, n_cod)
+    beta = alpha * omega
+    pv = np.where(omega > 1.5, rng.uniform(0.001, 0.08, n_cod), rng.uniform(0.05, 1, n_cod))
+    cls = np.where((pv <= 0.1) & (omega > 1), "positive", np.where((pv <= 0.1) & (omega < 1), "negative", "neutral"))
+    sites = pd.DataFrame({"site": np.arange(1, n_cod + 1), "partition": 0, "alpha": alpha, "beta": beta,
+                          "omega": omega, "pvalue": pv, "selection": cls})
+    data.selection["FEL_capsid"] = {"method": "FEL", "sites": sites, "branches": None, "tests": {}, "tree": None,
+                                    "seqid": feats[0], "gene": "major capsid protein", "offset": int(cap.start),
+                                    "alignment": "capsid", "codon": True}
+    data.uns["synthetic_genomics"] = {"genomes": feats, "note": "simulated sequences, genes, coverage, variants and selection"}
+    data.provenance.record("datasets.add_synthetic_genomics", dict(n_genomes=n_genomes, n_aligned=n_aligned, seed=seed))
     return data

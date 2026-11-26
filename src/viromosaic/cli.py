@@ -9,7 +9,8 @@ from pathlib import Path
 from ._version import __version__
 
 EXPORT_VIEWS = ("heatmap", "embedding", "composition", "diversity", "prevalence", "rank_abundance", "associations",
-                "rarefaction", "accumulation", "upset", "beta_matrix")
+                "rarefaction", "accumulation", "upset", "beta_matrix", "phylogeny", "geo_map", "alignment", "genome",
+                "trajectories", "detection_timeline")
 
 _TEMPLATE_README = """# VIROMOSAIC study
 
@@ -160,6 +161,20 @@ def cmd_export(a):
             kw.pop("modality", None)
     elif a.view == "rarefaction":
         kw.update(color=a.color or a.groupby)
+    elif a.view == "phylogeny":
+        kw.update(groupby=a.groupby, layout=a.layout, root="midpoint" if a.midpoint else None)
+    elif a.view == "geo_map":
+        kw.update(value=a.color)
+    elif a.view == "genome":
+        if not a.feature:
+            raise ValueError("--view genome needs --feature")
+        kw.update(feature=a.feature)
+    elif a.view in ("trajectories", "detection_timeline"):
+        kw.update(groupby=a.groupby, within=a.within)
+        if a.view == "trajectories":
+            if not a.feature:
+                raise ValueError("--view trajectories needs --feature")
+            kw.update(feature=a.feature)
     fig = getattr(pl, a.view)(data, **{k: v for k, v in kw.items() if v is not None})
     out = a.output or f"{a.view}.{a.format}"
     fig.save(out, dpi=a.dpi)
@@ -253,6 +268,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--basis", default="pcoa")
     s.add_argument("--color")
     s.add_argument("--metric", default="shannon")
+    s.add_argument("--feature", help="feature id (genome, trajectories)")
+    s.add_argument("--within", help="stratify longitudinal series by this column (e.g. site)")
+    s.add_argument("--layout", default="rectangular", choices=["rectangular", "circular", "unrooted"])
+    s.add_argument("--midpoint", action="store_true", help="midpoint-root the phylogeny")
     s.add_argument("--dpi", type=int, default=300)
     s.set_defaults(fn=cmd_export)
 

@@ -31,10 +31,13 @@ Estimates are illustrative, not commitments.
 - [ ] Publish `@viromosaic/*` to npm; CI building the bundle into the wheel
 - [ ] Sparse Bray-Curtis/Aitchison at 10⁴ samples (currently dense with a size guard; Jaccard is sparse)
 
-## v0.4 — genomic and evolutionary
-- [ ] Phylogeny view (rectangular/circular/unrooted; clade selection linked to abundance)
-- [ ] Genome tracks (annotations, coverage, variants, selection), MSA view, HyPhy result import
-- [ ] Spatial (GeoJSON / custom SVG anatomy) and longitudinal views with explicit missing visits
+## v0.4 — genomic and evolutionary (in progress, 0.4.0.dev0)
+- [x] Phylogeny view (rectangular/circular/unrooted; clade selection linked to abundance)
+- [x] Genome tracks (annotations, coverage, variants, selection), MSA view, HyPhy result import
+- [x] Spatial (GeoJSON / custom SVG anatomy) and longitudinal views with explicit missing visits
+- [ ] Validate HyPhy parsing against real 2.5.x outputs (FEL/MEME/FUBAR verified against hand-written
+      fixtures; SLAC, BUSTED-variants, aBSREL rate classes and RELAX key names are partly assumed)
+- [ ] phyloXML import; WebGL tree for >10⁵ tips; synteny and dot plots; sequence logos at full height
 
 ## v1.0
 - [ ] Stable APIs, documentation site, benchmark suite (rendering, memory, aggregation error)

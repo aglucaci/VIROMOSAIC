@@ -65,6 +65,18 @@ def render(fig, width: float | None = None, height: float | None = None, agg_sta
         _lines(f.add_subplot(111), p)
     elif view == "upset":
         _upset(f, p)
+    elif view == "tree":
+        _tree(f.add_subplot(111), p)
+    elif view == "trajectories":
+        _traj(f.add_subplot(111), p)
+    elif view == "geomap":
+        _geo(f.add_subplot(111), p)
+    elif view == "anatomy":
+        _anatomy(f.add_subplot(111), p)
+    elif view == "genome":
+        _genome(f, p)
+    elif view == "msa":
+        _msa(f, p)
     else:
         from ..plugins import get_static_renderer
 
@@ -97,7 +109,12 @@ def _heatmap(f, p, agg_stat):
         ax.imshow(st_img, aspect="auto", interpolation="nearest", cmap=ListedColormap(cols), vmin=0, vmax=4,
                   rasterized=True)
     vmin, vmax = (p["vmin"], p["vmax"]) if agg_stat == "mean" else (np.nanmin(vals), np.nanmax(vals))
-    im = ax.imshow(masked, aspect="auto", interpolation="nearest", cmap=cm, vmin=vmin, vmax=vmax, rasterized=True)
+    if p.get("categorical"):
+        cats, cols = p["categorical"]["categories"], p["categorical"]["colors"]
+        im = ax.imshow(vals, aspect="auto", interpolation="nearest", cmap=ListedColormap(cols),
+                       vmin=-0.5, vmax=len(cats) - 0.5, rasterized=True)
+    else:
+        im = ax.imshow(masked, aspect="auto", interpolation="nearest", cmap=cm, vmin=vmin, vmax=vmax, rasterized=True)
     R, C = vals.shape
     ax.set_yticks(range(R) if R <= 60 else [])
     if R <= 60:
@@ -105,12 +122,17 @@ def _heatmap(f, p, agg_stat):
     ax.set_xticks(range(C) if C <= 60 else [])
     if C <= 60:
         ax.set_xticklabels(p["cols"], rotation=90, fontsize=5)
-    ax.set_xlabel(f"Samples (n = {len(p['col_ids']):,})")
+    ax.set_xlabel(f"Samples (n = {len(p['col_ids']):,})" if p.get("col_ids") else "")
     ax.set_ylabel(p["row_entity"].capitalize() + "s")
     for g in p["groups"][1:]:
         ax.axvline(g["start"] - 0.5, color="white", lw=1.2)
     cax = f.add_subplot(gs[n_tracks, n_rt + 1])
-    f.colorbar(im, cax=cax, label=p["value_label"] if agg_stat == "mean" else f"block {agg_stat}")
+    if p.get("categorical"):
+        cats = p["categorical"]["categories"]
+        cb = f.colorbar(im, cax=cax, ticks=range(len(cats)))
+        cb.ax.set_yticklabels(cats, fontsize=6)
+    else:
+        f.colorbar(im, cax=cax, label=p["value_label"] if agg_stat == "mean" else f"block {agg_stat}")
     for i, t in enumerate(p["col_tracks"]):
         tax = f.add_subplot(gs[i, n_rt], sharex=ax)
         c, _ = _colors(t, C)
@@ -286,3 +308,175 @@ def _upset(f, p):
     ax_set.set_yticklabels(sets)
     ax_set.yaxis.tick_right()
     ax_set.set_xlabel("Set size")
+
+
+def _tree(ax, p, layout=None):
+    from matplotlib.collections import LineCollection
+
+    layout = layout or p.get("layout", "rectangular")
+    L = p["layouts"][layout]
+    x, y = np.asarray(L["x"], float), np.asarray(L["y"], float)
+    parent = np.asarray(p["parent"])
+    depth, theta = np.asarray(p["depth"], float), np.asarray(p["theta"], float)
+    segs = []
+    kids = {}
+    for v, u in enumerate(parent):
+        if u < 0:
+            continue
+        kids.setdefault(u, []).append(v)
+        if layout == "rectangular":
+            segs.append([(x[u], y[v]), (x[v], y[v])])
+        elif layout == "circular":
+            segs.append([(depth[u] * np.cos(theta[v]), depth[u] * np.sin(theta[v])), (x[v], y[v])])
+        else:
+            segs.append([(x[u], y[u]), (x[v], y[v])])
+    for u, ch in kids.items():
+        if layout == "rectangular":
+            ys = [y[c] for c in ch]
+            segs.append([(x[u], min(ys)), (x[u], max(ys))])
+        elif layout == "circular" and depth[u] > 0:
+            th = np.linspace(min(theta[c] for c in ch), max(theta[c] for c in ch), 24)
+            segs.extend([[(depth[u] * np.cos(a), depth[u] * np.sin(a)), (depth[u] * np.cos(b), depth[u] * np.sin(b))]
+                         for a, b in zip(th[:-1], th[1:])])
+    ax.add_collection(LineCollection(segs, colors="#333333", linewidths=0.6))
+    tips = np.asarray(p["is_tip"]).astype(bool)
+    xmax = x.max() if layout == "rectangular" else None
+    for k, t in enumerate(p["tracks"]):
+        c, _ = _colors(t, len(x))
+        if layout == "rectangular":
+            off = xmax * (1.03 + 0.04 * k)
+            ax.scatter(np.full(tips.sum(), off), y[tips], c=list(c[tips]) if c.dtype == object else c[tips], marker="s",
+                       s=6, linewidths=0)
+        elif layout == "circular":
+            r = depth.max() * (1.04 + 0.05 * k)
+            ax.scatter(r * np.cos(theta[tips]), r * np.sin(theta[tips]), c=list(c[tips]) if c.dtype == object else c[tips],
+                       marker="s", s=5, linewidths=0)
+    ax.autoscale()
+    if layout != "rectangular":
+        ax.set_aspect("equal")
+    else:
+        ax.invert_yaxis()
+    ax.axis("off")
+
+
+def _traj(ax, p):
+    V = len(p["visits"])
+    xs = np.arange(V)
+    many = len(p["series"]) > 60
+    for s in p["series"]:
+        col = p["colors"][s["category"]] if s["category"] >= 0 else "#0072B2"
+        y = np.asarray(s["y"], float)
+        ax.plot(xs, y, color=col, lw=0.8, alpha=0.35 if many else 0.7)
+        st = np.asarray(s["state"])
+        ax.scatter(xs[st == 0], y[st == 0], color=col, s=6, zorder=3)
+        ax.scatter(xs[st == 255], np.zeros((st == 255).sum()), facecolors="none", edgecolors="#9aa0a6", s=14, zorder=3)
+    for s in p.get("summary") or []:
+        ax.fill_between(xs, np.asarray(s["q1"], float), np.asarray(s["q3"], float), color=s["color"], alpha=0.15, lw=0)
+        ax.plot(xs, np.asarray(s["median"], float), color=s["color"], lw=2.4, label=s["name"])
+    ax.set_xticks(xs)
+    ax.set_xticklabels(p["visits"])
+    ax.set_xlabel(p["xlabel"])
+    ax.set_ylabel(p["ylabel"])
+    if p.get("summary"):
+        ax.legend(frameon=False, fontsize=7)
+
+
+def _geo(ax, p):
+    for a in p.get("paths") or []:
+        a = np.asarray(a, float).reshape(-1, 2)
+        ax.plot(a[:, 0], a[:, 1], color="#9aa0a6", lw=0.6)
+    n = np.asarray(p["n"], float)
+    c, _ = _colors(p.get("color"), len(n))
+    ax.scatter(p["lon"], p["lat"], s=30 + 400 * n / max(n.max(), 1), c=list(c) if c.dtype == object else c,
+               alpha=0.85, edgecolors="white", linewidths=0.8)
+    for lon, lat, lab in zip(p["lon"], p["lat"], p["locations"]):
+        ax.annotate(lab, (lon, lat), fontsize=6, xytext=(4, 4), textcoords="offset points")
+    ax.set_xlabel("Longitude")
+    ax.set_ylabel("Latitude")
+    ax.set_aspect("equal", adjustable="datalim")
+
+
+def _anatomy(ax, p):
+    # matplotlib cannot draw the SVG itself; show the per-region values it encodes
+    regs = p["regions"]
+    vals = [r.get("value", r["n"]) or 0 for r in regs]
+    c, _ = _colors(p.get("color"), len(regs))
+    ax.barh([r["region"] for r in regs], vals, color=list(c) if c.dtype == object else c)
+    ax.set_xlabel(p["color"]["name"] if p.get("color") else "samples")
+    ax.set_title("Static export shows region values; the interactive view draws the SVG", fontsize=7, loc="left")
+
+
+def _genome(f, p):
+    from matplotlib.patches import FancyArrow
+
+    keys = ["genes"] + [k for k in ("gc", "coverage", "variants", "selection") if p.get(k)]
+    axs = f.subplots(len(keys), 1, sharex=True, gridspec_kw={"height_ratios": [1.2] + [1] * (len(keys) - 1)})
+    axs = np.atleast_1d(axs)
+    L = p["length"]
+    for ax, k in zip(axs, keys):
+        ax.set_xlim(0, L)
+        if k == "genes":
+            for g in p["genes"]:
+                y = 0.25 if g["strand"] == "-" else 0.75
+                dx = (g["end"] - g["start"]) * (-1 if g["strand"] == "-" else 1)
+                x0 = g["end"] if g["strand"] == "-" else g["start"]
+                ax.add_patch(FancyArrow(x0, y, dx, 0, width=0.32, head_width=0.42, head_length=min(abs(dx) * 0.3, L * 0.01),
+                                        length_includes_head=True, color=g["color"], lw=0))
+            ax.set_ylim(0, 1)
+            ax.set_yticks([])
+            ax.set_ylabel("Genes", rotation=0, ha="right", va="center")
+        elif k == "gc":
+            ax.plot(p["gc"]["starts"], p["gc"]["gc"], color="#009E73", lw=0.8)
+            ax.axhline(p["gc"]["mean"], color="#9aa0a6", lw=0.6, ls="--")
+            ax.set_ylabel("GC")
+        elif k == "coverage":
+            cv = p["coverage"]
+            M = np.asarray(cv["values"], float)
+            x = np.arange(M.shape[1]) * cv["window"] + cv["window"] / 2
+            for row in M:
+                ax.plot(x, row, color="#0072B2", lw=0.5, alpha=max(0.1, 1 / np.sqrt(len(M))))
+            with np.errstate(all="ignore"):
+                import warnings
+
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", RuntimeWarning)
+                    ax.plot(x, np.nanmedian(M, axis=0), color="black", lw=1)
+            ax.set_yscale("log")
+            ax.set_ylabel("Depth")
+        elif k == "variants":
+            v = p["variants"]
+            af = np.nan_to_num(np.asarray(v["af"], float), nan=0.5)
+            ax.vlines(v["pos"], 0, af, color="#9aa0a6", lw=0.5)
+            ax.scatter(v["pos"], af, s=6, color="#0072B2")
+            ax.set_ylim(0, 1.05)
+            ax.set_ylabel("AF")
+        elif k == "selection":
+            s = p["selection"]
+            cols = ["#D55E00" if c == "positive" else "#0072B2" if c == "negative" else "#BDBDBD" for c in (s["cls"] or [None] * len(s["pos"]))]
+            ax.bar(s["pos"], s["score"], width=max(3, L / 400), color=cols)
+            ax.set_ylabel(s["score_label"])
+    axs[-1].set_xlabel("Position (bp)")
+
+
+def _msa(f, p):
+    from matplotlib.colors import ListedColormap
+
+    R = len(p["names"])
+    C = len(p["seqs"]) // R if np.ndim(p["seqs"]) == 1 else np.asarray(p["seqs"]).shape[1]
+    A = np.asarray(p["seqs"]).reshape(R, C)
+    chars = sorted(set(np.unique(A).tolist()))
+    pal = {ord("A"): "#64BB5D", ord("C"): "#4B8BBE", ord("G"): "#F0A830", ord("T"): "#E0525B", ord("-"): "#FFFFFF"}
+    idx = {c: i for i, c in enumerate(chars)}
+    img = np.vectorize(idx.get)(A)
+    cm = ListedColormap([pal.get(c, "#C8C8C8") for c in chars])
+    gs = f.add_gridspec(2, 1, height_ratios=[1, 6], hspace=0.05)
+    a0, a1 = f.add_subplot(gs[0]), f.add_subplot(gs[1])
+    a0.bar(np.arange(C), np.asarray(p["cons_freq"]) * (1 - np.asarray(p["gap"])), width=1, color="#4B6A88")
+    a0.set_xlim(-0.5, C - 0.5)
+    a0.set_xticks([])
+    a0.set_ylabel("Cons.")
+    a1.imshow(img, aspect="auto", interpolation="nearest", cmap=cm, vmin=-0.5, vmax=len(chars) - 0.5, rasterized=True)
+    a1.set_yticks(range(R) if R <= 50 else [])
+    if R <= 50:
+        a1.set_yticklabels(p["names"], fontsize=5)
+    a1.set_xlabel("Alignment column")

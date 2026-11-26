@@ -347,9 +347,11 @@
       if (p.agg && stat !== "mean") { vals = p.agg[stat]; lo = Infinity; hi = -Infinity;
         for (let i = 0; i < vals.length; i++) if (isFinite(vals[i])) { lo = Math.min(lo, vals[i]); hi = Math.max(hi, vals[i]); } }
       st.lo = lo; st.hi = hi;
+      const CAT = p.categorical ? p.categorical.colors.map(h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]) : null;
       for (let i = 0; i < R * C; i++) {
         const s = p.states[i], o = i * 4; let rgb;
-        if (s !== 0) rgb = STATE_RGB[s] || [220, 220, 220];
+        if (CAT) rgb = CAT[vals[i]] || [220, 220, 220];
+        else if (s !== 0) rgb = STATE_RGB[s] || [220, 220, 220];
         else { const v = vals[i]; if (!isFinite(v)) rgb = STATE_RGB[1];
           else { const k = Math.max(0, Math.min(255, Math.round((v - lo) / ((hi - lo) || 1) * 255))) * 3; rgb = [L[k], L[k + 1], L[k + 2]]; } }
         d[o] = rgb[0]; d[o + 1] = rgb[1]; d[o + 2] = rgb[2]; d[o + 3] = 255;
@@ -375,7 +377,7 @@
       const ja = Math.max(0, Math.floor(view.c0)), jb = Math.min(C, Math.ceil(view.c1));
       const ia = Math.max(0, Math.floor(view.r0)), ib = Math.min(R, Math.ceil(view.r1));
       // selection dimming
-      if (bus.samples.size) { c.fillStyle = css("--vm-dim");
+      if (bus.samples.size && p.col_selectable !== false) { c.fillStyle = css("--vm-dim");
         for (let j = ja; j < jb; j++) if (!colSamples(j).some(s => bus.samples.has(s))) { const xa = colX(j, b); c.fillRect(xa, b.y, colX(j + 1, b) - xa, b.h); } }
       if (rowSelSet().size) { c.fillStyle = css("--vm-dim"); const RS = rowSelSet();
         for (let i = ia; i < ib; i++) if (!rowFeatures(i).some(f => RS.has(f))) { const ya = rowY(i, b); c.fillRect(b.x, ya, b.w, rowY(i + 1, b) - ya); } }
@@ -415,7 +417,9 @@
         return tipTable(p.rows[i], [["sample(s)", p.cols[j]], ["observed cells", p.agg.n[k]], ["block mean", p.agg.mean[k]],
           ["block max", p.agg.max[k]], ["prevalence", p.agg.prevalence[k]], ["non-observed cells", p.agg.missing[k]]]);
       }
-      const rows = [["sample", p.cols[j]], [p.value_label, s === 0 ? p.values[k] : null], ["state", STATE_LABEL[s] || s]];
+      const cellSample = p.cell_samples ? p.cell_samples[i][j] : null;
+      const rows = p.categorical ? [[p.encoding_x || "visit", p.cols[j]], ["state", p.categorical.categories[p.values[k]]], ["sample", cellSample]]
+        : [["sample", p.cols[j]], [p.value_label, s === 0 ? p.values[k] : null], ["state", STATE_LABEL[s] || s]];
       p.col_tracks.forEach(t => rows.push([t.name, t.type === "categorical" ? (t.codes[j] >= 0 ? t.categories[t.codes[j]] : "NA") : t.values[j]]));
       p.row_tracks.forEach(t => rows.push([t.name, t.type === "categorical" ? (t.codes[i] >= 0 ? t.categories[t.codes[i]] : "NA") : t.values[i]]));
       if (p.row_members) rows.push(["features in row", p.row_members[i].length]);
@@ -435,10 +439,13 @@
       const onLabels = d.x0 < b.x && d.y0 >= b.y && d.y0 <= b.y + b.h;
       if (Math.abs(d.x - d.x0) < 3 && Math.abs(d.y - d.y0) < 3) {
         if (onLabels) { const i = rowAt(d.y0, b); if (i >= 0 && i < R) selectRows(rowFeatures(i), ev.shiftKey ? "toggle" : "replace"); return; }
+        if (inMatrix && p.col_selectable === false) { const i = rowAt(d.y0, b), j = colAt(d.x0, b);
+          const sm = p.cell_samples && i >= 0 && i < R && j >= 0 && j < C ? p.cell_samples[i][j] : null;
+          if (sm) bus.set([sm], undefined, ev.shiftKey ? "toggle" : "replace"); else if (i >= 0 && i < R) selectRows(rowFeatures(i), ev.shiftKey ? "toggle" : "replace"); return; }
         if (inMatrix) { const j = colAt(d.x0, b); if (j >= 0 && j < C) bus.set(colSamples(j), undefined, ev.shiftKey ? "toggle" : "replace"); return; }
         draw(); return;
       }
-      if (onLabels || d.alt) { let ia = rowAt(Math.min(d.y0, d.y), b), ib = rowAt(Math.max(d.y0, d.y), b); ia = Math.max(0, ia); ib = Math.min(R - 1, ib);
+      if (onLabels || d.alt || p.col_selectable === false) { let ia = rowAt(Math.min(d.y0, d.y), b), ib = rowAt(Math.max(d.y0, d.y), b); ia = Math.max(0, ia); ib = Math.min(R - 1, ib);
         const F = []; for (let i = ia; i <= ib; i++) F.push(...rowFeatures(i)); selectRows(F, mode); return; }
       let ja = colAt(Math.min(d.x0, d.x), b), jb = colAt(Math.max(d.x0, d.x), b); ja = Math.max(0, ja); jb = Math.min(C - 1, jb);
       const S = []; for (let j = ja; j <= jb; j++) S.push(...colSamples(j)); bus.set(S, undefined, mode); });
@@ -462,6 +469,8 @@
     }
     function renderLegend() {
       legend.innerHTML = "";
+      if (p.categorical) { p.categorical.categories.forEach((c, k) => legend.appendChild(el("span", {}, [el("i", { style: `background:${p.categorical.colors[k]}` }), c])));
+        p.row_tracks.forEach(t => { if (t && t.type === "categorical") legendFor(legend, t, bus, null); }); return; }
       legend.appendChild(el("span", {}, [(stat === "mean" ? p.value_label : "block " + stat) + ": " + fmt(st.lo),
         el("i", { class: "vm-ramp", style: `background:${rampCss(p.cmap)}` }), fmt(st.hi)]));
       [[1, "Missing (NA)"], [2, "Below detection"], [3, "Not assayed"]].forEach(([s, l]) => {
@@ -722,10 +731,490 @@
     return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c, filterable: false };
   }
 
+  // ================================================================ TREE
+  // Phylogeny with rectangular / circular / unrooted layouts, annotation columns or rings,
+  // clade selection (→ features), collapse on double-click and a live clade summary.
+  function treeView(ctx0) {
+    const { fig, wrap, head, legend, bus } = ctx0, p = fig.payload, N = p.parent.length, H = fig.spec.height || 640;
+    const cv = makeCanvas(wrap, H), info = el("div", { class: "vm-note", style: "min-height:2.4em;margin-top:4px" });
+    wrap.parentNode.insertBefore(info, legend);
+    const kids = Array.from({ length: N }, () => []);
+    for (let i = 0; i < N; i++) if (p.parent[i] >= 0) kids[p.parent[i]].push(i);
+    const root = p.parent.indexOf(-1), isTip = i => p.is_tip[i] === 1;
+    const post = []; { const st = [root]; while (st.length) { const v = st.pop(); post.push(v); for (const c of kids[v]) st.push(c); } post.reverse(); }
+    const tipsUnder = new Array(N); for (const v of post) tipsUnder[v] = isTip(v) ? [p.names[v]] : [].concat(...kids[v].map(c => tipsUnder[c]));
+    const collapsed = new Set();
+    const st = { layout: p.layout || "rectangular", mode: "select" };
+    let view = null, hover = -1, selClade = -1;
+    const nT = p.tracks.length, TW = 12;
+    const M = { l: 10, r: 10, t: 10, b: 26 };
+    function geom() {
+      const L = p.layouts[st.layout], b = { x: M.l, y: M.t, w: cv.w - M.l - M.r, h: H - M.t - M.b };
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (let i = 0; i < N; i++) { x0 = Math.min(x0, L.x[i]); x1 = Math.max(x1, L.x[i]); y0 = Math.min(y0, L.y[i]); y1 = Math.max(y1, L.y[i]); }
+      if (st.layout === "rectangular") { b.w -= nT * (TW + 2) + (p.n_tips <= 150 ? 120 : 8); }
+      const ring = st.layout === "circular" ? nT * (TW + 2) + 6 : 0;
+      const sx = (b.w - 2 * ring) / ((x1 - x0) || 1), sy = (b.h - 2 * ring) / ((y1 - y0) || 1);
+      const s = st.layout === "rectangular" ? null : Math.min(sx, sy);
+      return { L, b, x0, x1, y0, y1, sx: s || sx, sy: s || sy, ring };
+    }
+    function P(g, i) {
+      const v = view || { dx: 0, dy: 0, k: 1 };
+      const cx = g.b.x + g.b.w / 2, cy = g.b.y + g.b.h / 2;
+      let x, y;
+      if (st.layout === "rectangular") { x = g.b.x + (g.L.x[i] - g.x0) * g.sx; y = g.b.y + (g.L.y[i] - g.y0) * g.sy; }
+      else { x = cx + (g.L.x[i] - (g.x0 + g.x1) / 2) * g.sx; y = cy + (g.L.y[i] - (g.y0 + g.y1) / 2) * g.sy; }
+      return [cx + (x - cx) * v.k + v.dx, cy + (y - cy) * v.k + v.dy];
+    }
+    const hidden = new Uint8Array(N);
+    function recomputeHidden() { hidden.fill(0); for (const c of collapsed) { const stck = [...kids[c]]; while (stck.length) { const v = stck.pop(); hidden[v] = 1; stck.push(...kids[v]); } } }
+    function selectedMask() {
+      const m = new Uint8Array(N); if (!bus.features.size) return m;
+      for (const v of post) m[v] = isTip(v) ? (bus.features.has(p.names[v]) ? 1 : 0) : (kids[v].length && kids[v].every(c => m[c]) ? 1 : 0);
+      return m;
+    }
+    function draw() {
+      const c = cv.ctx, g = geom(); c.clearRect(0, 0, cv.w, H);
+      const sel = selectedMask(), anySel = bus.features.size > 0, fg = css("--vm-fg"), muted = css("--vm-axis"), sc = css("--vm-sel");
+      c.lineWidth = N > 20000 ? 0.6 : 1;
+      const edge = (v) => {
+        const u = p.parent[v]; if (u < 0 || hidden[v]) return;
+        c.strokeStyle = anySel ? (sel[v] ? sc : muted) : fg; c.globalAlpha = anySel && !sel[v] ? 0.45 : 1;
+        const [x1, y1] = P(g, v), [x0, y0] = P(g, u);
+        c.beginPath();
+        if (st.layout === "rectangular") { c.moveTo(x0, y1); c.lineTo(x1, y1); }
+        else if (st.layout === "circular") { const k = view ? view.k : 1, cx = g.b.x + g.b.w / 2 + (view ? view.dx : 0), cy = g.b.y + g.b.h / 2 + (view ? view.dy : 0);
+          const r0 = p.depth[u] * g.sx * k, th = p.theta[v]; c.moveTo(cx + r0 * Math.cos(th), cy + r0 * Math.sin(th)); c.lineTo(x1, y1); }
+        else { c.moveTo(x0, y0); c.lineTo(x1, y1); }
+        c.stroke();
+      };
+      for (let v = 0; v < N; v++) edge(v);
+      // connectors
+      c.globalAlpha = anySel ? 0.45 : 1; c.strokeStyle = anySel ? muted : fg;
+      for (let u = 0; u < N; u++) { if (!kids[u].length || hidden[u] || collapsed.has(u)) continue;
+        if (st.layout === "rectangular") { const ys = kids[u].map(k2 => P(g, k2)[1]), [xu] = P(g, u); c.beginPath(); c.moveTo(xu, Math.min(...ys)); c.lineTo(xu, Math.max(...ys)); c.stroke(); }
+        else if (st.layout === "circular") { const k = view ? view.k : 1, cx = g.b.x + g.b.w / 2 + (view ? view.dx : 0), cy = g.b.y + g.b.h / 2 + (view ? view.dy : 0);
+          const r = p.depth[u] * g.sx * k, ths = kids[u].map(k2 => p.theta[k2]); if (r > 0) { c.beginPath(); c.arc(cx, cy, r, Math.min(...ths), Math.max(...ths)); c.stroke(); } } }
+      c.globalAlpha = 1;
+      // collapsed clades as triangles
+      for (const u of collapsed) { if (hidden[u]) continue; const [x, y] = P(g, u); const n = tipsUnder[u].length, h = Math.min(30, 4 + Math.sqrt(n) * 2);
+        c.fillStyle = css("--vm-accent"); c.globalAlpha = 0.35; c.beginPath(); c.moveTo(x, y); c.lineTo(x + 28, y - h / 2); c.lineTo(x + 28, y + h / 2); c.closePath(); c.fill(); c.globalAlpha = 1;
+        c.fillStyle = fg; c.font = "10px " + css("--vm-font"); c.textAlign = "left"; c.textBaseline = "middle"; c.fillText(`${n} tips`, x + 31, y); }
+      // annotation tracks: columns (rectangular) or rings (circular)
+      const tipPx = st.layout === "rectangular" ? g.sy * (view ? view.k : 1) : 0;
+      for (let v = 0; v < N; v++) { if (!isTip(v) || hidden[v]) continue;
+        const [x, y] = P(g, v);
+        p.tracks.forEach((t, k) => { c.fillStyle = colorOf(t, v);
+          if (st.layout === "rectangular") { const xx = g.b.x + g.b.w + 6 + k * (TW + 2); c.fillRect(xx, y - Math.max(tipPx, 1) / 2, TW, Math.max(tipPx, 1)); }
+          else if (st.layout === "circular") { const kk = view ? view.k : 1, cx = g.b.x + g.b.w / 2 + (view ? view.dx : 0), cy = g.b.y + g.b.h / 2 + (view ? view.dy : 0);
+            const r = (g.x1 - g.x0) / 2 * g.sx * kk + 4 + k * (TW + 2), th = p.theta[v], dth = Math.PI * 2 / p.n_tips;
+            c.beginPath(); c.arc(cx, cy, r + TW, th - dth / 2, th + dth / 2); c.arc(cx, cy, r, th + dth / 2, th - dth / 2, true); c.fill(); } });
+        if (sel[v] || (hover === v)) { c.fillStyle = sel[v] ? sc : fg; c.beginPath(); c.arc(x, y, 2.6, 0, 6.2832); c.fill(); }
+        else if (!p.in_data[v] && N < 3000) { c.strokeStyle = muted; c.beginPath(); c.arc(x, y, 1.8, 0, 6.2832); c.stroke(); }
+        if (st.layout === "rectangular" && tipPx >= 9) { c.fillStyle = sel[v] ? sc : fg; c.font = Math.min(11, tipPx - 1) + "px " + css("--vm-font");
+          c.textAlign = "left"; c.textBaseline = "middle"; c.fillText(p.names[v], g.b.x + g.b.w + 10 + nT * (TW + 2), y); } }
+      if (hover >= 0 && !isTip(hover)) { const [x, y] = P(g, hover); c.strokeStyle = sc; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 5, 0, 6.2832); c.stroke(); }
+      // scale bar
+      if (st.layout !== "unrooted" || true) { const k = view ? view.k : 1, unit = niceTicks(0, (g.x1 - g.x0) / 5, 1)[1] || (g.x1 - g.x0) / 5, px = unit * g.sx * k;
+        c.strokeStyle = fg; c.lineWidth = 1.5; c.beginPath(); c.moveTo(M.l, H - 12); c.lineTo(M.l + px, H - 12); c.stroke();
+        c.fillStyle = fg; c.font = "10px " + css("--vm-font"); c.textAlign = "left"; c.textBaseline = "middle"; c.fillText(fmt(unit) + " subst./site", M.l + px + 6, H - 12); }
+      summary();
+    }
+    function summary() {
+      const S = selClade >= 0 ? tipsUnder[selClade] : (bus.features.size ? p.ids.filter(t => bus.features.has(t)) : null);
+      if (!S || !S.length) { info.textContent = "Click a branch to select its clade (shift adds), double-click to collapse/expand. Tips outside the dataset are hollow."; return; }
+      const idx = S.map(n => p.names.indexOf(n)).filter(i => i >= 0);
+      const inData = idx.filter(i => p.in_data[i]).length;
+      const parts = [`<b>${S.length.toLocaleString()} tips</b> (${inData} in dataset)`];
+      if (selClade >= 0 && isFinite(p.support[selClade])) parts.push(`support ${fmt(p.support[selClade])}`);
+      if (p.group_prev && p.groups.length) {
+        const gp = p.groups.map((gname, k) => { const vals = idx.map(i => p.group_prev[i * p.groups.length + k]).filter(isFinite);
+          return `${esc(gname)} ${vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length * 100).toFixed(1) + "%" : "—"}`; });
+        parts.push("mean prevalence: " + gp.join(" · "));
+      }
+      if (p.host) { const cnt = {}; idx.forEach(i => { const h = p.host[i]; if (h) cnt[h] = (cnt[h] || 0) + 1; });
+        const top = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 3); if (top.length) parts.push("hosts: " + top.map(([h, n]) => `${esc(h)} (${n})`).join(", ")); }
+      const fam = p.tracks.find(t => t.name === "family");
+      if (fam) { const cnt = {}; idx.forEach(i => { const k = fam.codes[i]; if (k >= 0) cnt[fam.categories[k]] = (cnt[fam.categories[k]] || 0) + 1; });
+        const top = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 3); if (top.length) parts.push("families: " + top.map(([h, n]) => `${esc(h)} (${n})`).join(", ")); }
+      info.innerHTML = parts.join(" · ");
+    }
+    let grid = null;
+    function nearest(mx, my) { const g = geom(); let best = -1, bd = 64;
+      for (let v = 0; v < N; v++) { if (hidden[v]) continue; const [x, y] = P(g, v), d = (x - mx) ** 2 + (y - my) ** 2; if (d < bd) { bd = d; best = v; } }
+      if (best < 0 && st.layout === "rectangular") { // branch hit: horizontal segment of v
+        for (let v = 0; v < N; v++) { const u = p.parent[v]; if (u < 0 || hidden[v]) continue; const [x1, y1] = P(g, v), [x0] = P(g, u);
+          if (Math.abs(my - y1) < 4 && mx >= x0 - 2 && mx <= x1 + 2) return v; } }
+      return best; }
+    void grid;
+    const c = cv.c; let drag = null;
+    c.addEventListener("mousemove", ev => { const [mx, my] = pos(ev, c);
+      if (drag) { view = { ...view, dx: drag.v.dx + mx - drag.x, dy: drag.v.dy + my - drag.y }; draw(); return; }
+      const v = nearest(mx, my); if (v !== hover) { hover = v; draw(); }
+      if (v < 0) { tip(ev, null); return; }
+      tip(ev, tipTable(isTip(v) ? p.names[v] : `clade (${tipsUnder[v].length} tips)`, [["branch length", p.length[v]], ["root distance", p.depth[v]],
+        !isTip(v) ? ["support", p.support[v]] : null, isTip(v) ? ["in dataset", p.in_data[v] ? "yes" : "no"] : null,
+        ...p.tracks.map(t => isTip(v) ? [t.name, t.type === "categorical" ? (t.codes[v] >= 0 ? t.categories[t.codes[v]] : "NA") : t.values[v]] : null)])); });
+    c.addEventListener("mouseleave", () => { hover = -1; tip(null, null); draw(); });
+    c.addEventListener("mousedown", ev => { if (st.mode !== "pan") return; const [x, y] = pos(ev, c); view = view || { dx: 0, dy: 0, k: 1 }; drag = { x, y, v: { ...view } }; });
+    window.addEventListener("mouseup", () => { drag = null; });
+    c.addEventListener("click", ev => { if (st.mode === "pan") return; const v = hover;
+      if (v < 0) { if (!ev.shiftKey) { selClade = -1; bus.clear(); } return; }
+      selClade = isTip(v) ? -1 : v; bus.set(undefined, tipsUnder[v], ev.shiftKey ? "add" : "replace"); });
+    c.addEventListener("dblclick", ev => { if (hover >= 0 && !isTip(hover)) { collapsed.has(hover) ? collapsed.delete(hover) : collapsed.add(hover); recomputeHidden(); draw(); }
+      else { view = null; draw(); } ev.preventDefault(); });
+    c.addEventListener("wheel", ev => { ev.preventDefault(); const [mx, my] = pos(ev, c), g = geom(); view = view || { dx: 0, dy: 0, k: 1 };
+      const f = Math.exp(-ev.deltaY * 0.0015), cx = g.b.x + g.b.w / 2, cy = g.b.y + g.b.h / 2;
+      const k = Math.max(0.5, Math.min(400, view.k * f)), r = k / view.k;
+      view = { k, dx: (mx - cx) - ((mx - cx) - view.dx) * r, dy: (my - cy) - ((my - cy) - view.dy) * r }; draw(); }, { passive: false });
+    const lay = el("select", { class: "vm-select", title: "Tree layout", onchange: e => { st.layout = e.target.value; view = null; draw(); } },
+      ["rectangular", "circular", "unrooted"].map(l => { const o = el("option", { value: l, text: l }); if (l === st.layout) o.selected = true; return o; }));
+    head.insertBefore(lay, head.querySelector(".vm-tools"));
+    modeButtons(head, [["select", "↖", "Click a branch to select its clade; double-click to collapse"], ["pan", "✥", "Pan (wheel zooms; double-click background resets)"]], st);
+    p.tracks.forEach(t => { if (t.type === "categorical") legendFor(legend, t, bus, k => bus.set(undefined, p.ids.filter(n => { const i = p.names.indexOf(n); return t.codes[i] === k; }), "replace"));
+      else legendFor(legend, t, bus, null); });
+    bus.on(() => { if (!bus.features.size) selClade = -1; draw(); });
+    return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c, filterable: false };
+  }
+
+  // ======================================================= TRAJECTORIES
+  // Per-subject time series with explicit missing visits and non-observed states.
+  function trajView(ctx0) {
+    const { fig, wrap, legend, bus } = ctx0, p = fig.payload, H = fig.spec.height || 420, M = { l: 62, r: 14, t: 10, b: 44 };
+    const cv = makeCanvas(wrap, H), V = p.visits.length, S = p.series;
+    let lo = Infinity, hi = -Infinity;
+    S.forEach(s => s.y.forEach(v => { if (isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }));
+    (p.summary || []).forEach(s => s.q3.forEach(v => { if (isFinite(v)) hi = Math.max(hi, v); }));
+    if (!isFinite(lo)) { lo = 0; hi = 1; }
+    lo = Math.min(0, lo);
+    const view = { x0: -0.4, x1: V - 0.6, y0: lo - (hi - lo) * 0.06, y1: hi + (hi - lo) * 0.06 };
+    const box = () => ({ x: M.l, y: M.t, w: cv.w - M.l - M.r, h: H - M.t - M.b });
+    const X = (k, b) => b.x + (k - view.x0) / (view.x1 - view.x0) * b.w, Y = (v, b) => b.y + b.h - (v - view.y0) / (view.y1 - view.y0) * b.h;
+    const visible = s => s.samples.some(x => x && bus.allowed(x)) || !bus.filter;
+    const isSel = s => s.samples.some(x => x && bus.samples.has(x));
+    let hov = null;
+    function draw() {
+      const c = cv.ctx, b = box(); c.clearRect(0, 0, cv.w, H);
+      drawAxes(c, b, view, { ylabel: p.ylabel }); c.clearRect(b.x + 1, b.y + b.h + 1, b.w, M.b - 1);
+      c.fillStyle = css("--vm-fg"); c.font = "11px " + css("--vm-font"); c.textAlign = "center"; c.textBaseline = "top";
+      p.visits.forEach((v, k) => c.fillText(v, X(k, b), b.y + b.h + 6)); c.fillText(p.xlabel, b.x + b.w / 2, b.y + b.h + 24);
+      c.save(); c.beginPath(); c.rect(b.x, b.y - 6, b.w, b.h + 12); c.clip();
+      (p.summary || []).forEach(s => { c.fillStyle = s.color; c.globalAlpha = 0.15; c.beginPath();
+        for (let k = 0; k < V; k++) c[k ? "lineTo" : "moveTo"](X(k, b), Y(isFinite(s.q3[k]) ? s.q3[k] : 0, b));
+        for (let k = V - 1; k >= 0; k--) c.lineTo(X(k, b), Y(isFinite(s.q1[k]) ? s.q1[k] : 0, b)); c.closePath(); c.fill(); });
+      const rel = bus.samples.size > 0;
+      const order = S.map((_, i) => i).sort((a, b2) => rel ? isSel(S[a]) - isSel(S[b2]) : 0);
+      for (const i of order) { const s = S[i]; if (!visible(s)) continue; const sel = rel && isSel(s), col = s.category >= 0 ? p.colors[s.category] : css("--vm-accent");
+        c.globalAlpha = rel ? (sel ? 1 : 0.12) : (S.length > 60 ? 0.35 : 0.7); c.strokeStyle = sel ? css("--vm-sel") : col; c.lineWidth = sel ? 2 : 1;
+        c.beginPath(); let pen = false;
+        for (let k = 0; k < V; k++) { const v = s.y[k]; if (!isFinite(v)) { pen = false; continue; } const x = X(k, b), y = Y(v, b); pen ? c.lineTo(x, y) : c.moveTo(x, y); pen = true; }
+        c.stroke();
+        for (let k = 0; k < V; k++) { const x = X(k, b), stt = s.state[k];
+          if (stt === 0) { c.fillStyle = col; c.beginPath(); c.arc(x, Y(s.y[k], b), sel ? 3.2 : 2.2, 0, 6.2832); c.fill(); }
+          else if (stt === 255) { c.strokeStyle = css("--vm-axis"); c.beginPath(); c.arc(x, b.y + b.h, 3, 0, 6.2832); c.stroke(); }
+          else if (stt === 3) { c.strokeStyle = "#b0b0b0"; c.strokeRect(x - 2.5, b.y + b.h - 8, 5, 5); }
+          else { c.strokeStyle = stt === 2 ? "#c9a227" : "#9e9e9e"; c.beginPath(); c.moveTo(x - 3, b.y + b.h - 4); c.lineTo(x + 3, b.y + b.h - 10); c.stroke(); } } }
+      c.globalAlpha = 1;
+      (p.summary || []).forEach(s => { c.strokeStyle = s.color; c.lineWidth = 2.6; c.beginPath(); let pen = false;
+        for (let k = 0; k < V; k++) { const v = s.median[k]; if (!isFinite(v)) { pen = false; continue; } const x = X(k, b), y = Y(v, b); pen ? c.lineTo(x, y) : c.moveTo(x, y); pen = true; } c.stroke(); });
+      if (hov) { c.strokeStyle = css("--vm-fg"); c.lineWidth = 1.5; c.beginPath(); c.arc(X(hov.k, b), isFinite(S[hov.s].y[hov.k]) ? Y(S[hov.s].y[hov.k], b) : b.y + b.h, 5, 0, 6.2832); c.stroke(); }
+      c.restore();
+    }
+    const STL = { 0: "observed", 1: "missing (NA)", 2: "below detection", 3: "not assayed", 4: "filtered", 255: "visit not sampled" };
+    function near(mx, my) { const b = box(); let best = null, bd = 64;
+      S.forEach((s, si) => { if (!visible(s)) return; for (let k = 0; k < V; k++) { const y = isFinite(s.y[k]) ? Y(s.y[k], b) : b.y + b.h - 4, d = (X(k, b) - mx) ** 2 + (y - my) ** 2; if (d < bd) { bd = d; best = { s: si, k }; } } }); return best; }
+    const c = cv.c;
+    c.addEventListener("mousemove", ev => { const [mx, my] = pos(ev, c); hov = near(mx, my); draw();
+      if (!hov) { tip(ev, null); return; } const s = S[hov.s];
+      tip(ev, tipTable(s.name, [[p.xlabel, p.visits[hov.k]], ["state", STL[s.state[hov.k]]], [p.ylabel, s.state[hov.k] === 0 ? s.y[hov.k] : null], ["sample", s.samples[hov.k]],
+        s.category >= 0 ? ["group", p.categories[s.category]] : null])); });
+    c.addEventListener("mouseleave", () => { hov = null; tip(null, null); draw(); });
+    c.addEventListener("click", ev => { if (!hov) { if (!ev.shiftKey) bus.clear(); return; } bus.set(S[hov.s].samples.filter(Boolean), undefined, ev.shiftKey ? "add" : "replace"); });
+    if (p.categories.length > 1) legendFor(legend, { type: "categorical", name: fig.spec.encoding.groupby || "group", categories: p.categories, colors: p.colors }, bus,
+      k => bus.set([].concat(...S.filter(s => s.category === k).map(s => s.samples.filter(Boolean))), undefined, "replace"));
+    legend.appendChild(el("span", { text: "○ on axis: visit not sampled · □: not assayed · ╱: missing / below detection" }));
+    bus.on(draw);
+    return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c, filterable: true };
+  }
+
+  // ================================================================ GEO MAP
+  function geoView(ctx0) {
+    const { fig, wrap, legend, bus } = ctx0, p = fig.payload, H = fig.spec.height || 460, n = p.lat.length;
+    const cv = makeCanvas(wrap, H);
+    let lo0 = Infinity, lo1 = -Infinity, la0 = Infinity, la1 = -Infinity;
+    for (let i = 0; i < n; i++) { lo0 = Math.min(lo0, p.lon[i]); lo1 = Math.max(lo1, p.lon[i]); la0 = Math.min(la0, p.lat[i]); la1 = Math.max(la1, p.lat[i]); }
+    (p.paths || []).forEach(a => { for (let k = 0; k < a.length; k += 2) { lo0 = Math.min(lo0, a[k]); lo1 = Math.max(lo1, a[k]); la0 = Math.min(la0, a[k + 1]); la1 = Math.max(la1, a[k + 1]); } });
+    const padx = Math.max(10, (lo1 - lo0) * 0.08), pady = Math.max(6, (la1 - la0) * 0.12);
+    let view = { x0: Math.max(-180, lo0 - padx), x1: Math.min(180, lo1 + padx), y0: Math.max(-90, la0 - pady), y1: Math.min(90, la1 + pady) };
+    const home = { ...view };
+    const b = () => ({ x: 8, y: 8, w: cv.w - 16, h: H - 16 });
+    function fit() { const bb = b(), s = Math.min(bb.w / (view.x1 - view.x0), bb.h / (view.y1 - view.y0)); return s; }
+    const PX = (lon, lat) => { const bb = b(), s = fit(), cx = (view.x0 + view.x1) / 2, cy = (view.y0 + view.y1) / 2;
+      return [bb.x + bb.w / 2 + (lon - cx) * s, bb.y + bb.h / 2 - (lat - cy) * s]; };
+    const maxN = Math.max(...p.n, 1);
+    const rad = i => 4 + 18 * Math.sqrt(p.n[i] / maxN);
+    let hov = -1, drag = null;
+    function draw() {
+      const c = cv.ctx; c.clearRect(0, 0, cv.w, H);
+      c.strokeStyle = css("--vm-grid"); c.lineWidth = 1;
+      for (let lon = -180; lon <= 180; lon += 30) { const [x0, y0] = PX(lon, -90), [, y1] = PX(lon, 90); c.beginPath(); c.moveTo(x0, y0); c.lineTo(x0, y1); c.stroke(); }
+      for (let lat = -60; lat <= 60; lat += 30) { const [x0, y] = PX(-180, lat), [x1] = PX(180, lat); c.beginPath(); c.moveTo(x0, y); c.lineTo(x1, y); c.stroke(); }
+      c.strokeStyle = css("--vm-axis");
+      (p.paths || []).forEach(a => { c.beginPath(); for (let k = 0; k < a.length; k += 2) { const [x, y] = PX(a[k], a[k + 1]); k ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke(); });
+      const rel = bus.samples.size > 0;
+      for (let i = 0; i < n; i++) { const smp = p.samples[i].filter(s => bus.allowed(s)); if (!smp.length) continue;
+        const sel = smp.filter(s => bus.samples.has(s)).length, [x, y] = PX(p.lon[i], p.lat[i]);
+        c.globalAlpha = rel && !sel ? 0.25 : 0.85; c.fillStyle = p.color ? colorOf(p.color, i) : css("--vm-accent");
+        c.beginPath(); c.arc(x, y, rad(i), 0, 6.2832); c.fill(); c.globalAlpha = 1;
+        c.strokeStyle = sel ? css("--vm-sel") : css("--vm-panel"); c.lineWidth = sel ? 2.4 : 1; c.stroke();
+        if (i === hov) { c.strokeStyle = css("--vm-fg"); c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, rad(i) + 3, 0, 6.2832); c.stroke(); } }
+    }
+    function near(mx, my) { let best = -1, bd = Infinity; for (let i = 0; i < n; i++) { const [x, y] = PX(p.lon[i], p.lat[i]), d = Math.hypot(x - mx, y - my); if (d < rad(i) + 3 && d < bd) { bd = d; best = i; } } return best; }
+    const c = cv.c;
+    c.addEventListener("mousemove", ev => { const [mx, my] = pos(ev, c);
+      if (drag) { const s = fit(), dx = (mx - drag.x) / s, dy = (my - drag.y) / s; view = { x0: drag.v.x0 - dx, x1: drag.v.x1 - dx, y0: drag.v.y0 + dy, y1: drag.v.y1 + dy }; draw(); return; }
+      const i = near(mx, my); if (i !== hov) { hov = i; draw(); }
+      if (i < 0) { tip(ev, null); return; }
+      tip(ev, tipTable(p.locations[i], [["samples", p.n[i]], ["latitude", p.lat[i]], ["longitude", p.lon[i]],
+        p.color ? [p.value_label, p.color.values[i]] : null, p.n_value[i] !== null && p.n_value[i] !== undefined ? ["samples with value", p.n_value[i]] : null])); });
+    c.addEventListener("mouseleave", () => { hov = -1; tip(null, null); draw(); });
+    c.addEventListener("mousedown", ev => { if (hov >= 0) return; const [x, y] = pos(ev, c); drag = { x, y, v: { ...view } }; });
+    window.addEventListener("mouseup", () => { drag = null; });
+    c.addEventListener("click", ev => { if (hov < 0) return; bus.set(p.samples[hov], undefined, ev.shiftKey ? "add" : "replace"); });
+    c.addEventListener("dblclick", () => { view = { ...home }; draw(); });
+    c.addEventListener("wheel", ev => { ev.preventDefault(); const f = Math.exp(ev.deltaY * 0.0015), cx = (view.x0 + view.x1) / 2, cy = (view.y0 + view.y1) / 2, w = (view.x1 - view.x0) * f / 2, h = (view.y1 - view.y0) * f / 2;
+      view = { x0: cx - w, x1: cx + w, y0: cy - h, y1: cy + h }; draw(); }, { passive: false });
+    if (p.color) legendFor(legend, p.color, bus, null);
+    legend.appendChild(el("span", { text: "bubble area ∝ samples · drag to pan · wheel to zoom" }));
+    bus.on(draw);
+    return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c, filterable: true };
+  }
+
+  // ============================================================ ANATOMY
+  function anatomyView(ctx0) {
+    const { fig, wrap, legend, bus } = ctx0, p = fig.payload, H = fig.spec.height || 460;
+    const holder = el("div", { style: `height:${H}px;display:flex;justify-content:center;align-items:center` });
+    holder.innerHTML = p.svg; wrap.appendChild(holder);
+    const svg = holder.querySelector("svg"); if (svg) { svg.setAttribute("height", String(H - 10)); svg.removeAttribute("width"); svg.style.maxWidth = "100%"; }
+    const regions = p.regions.map((r, i) => ({ ...r, i, node: r.found && svg ? svg.querySelector(`#${CSS.escape(r.element)}`) : null }));
+    function draw() {
+      regions.forEach(r => { if (!r.node) return; const smp = r.samples.filter(s => bus.allowed(s)), sel = smp.some(s => bus.samples.has(s));
+        r.node.style.fill = smp.length ? (p.color ? colorOf(p.color, r.i) : css("--vm-accent")) : css("--vm-grid");
+        r.node.style.opacity = bus.samples.size && !sel ? "0.35" : "1";
+        r.node.style.stroke = sel ? css("--vm-sel") : css("--vm-axis"); r.node.style.strokeWidth = sel ? "2.5" : "1"; r.node.style.cursor = "pointer"; });
+    }
+    regions.forEach(r => { if (!r.node) return;
+      r.node.addEventListener("mousemove", ev => tip(ev, tipTable(r.region, [["samples", r.samples.filter(s => bus.allowed(s)).length],
+        p.color ? [p.color.name, r.value] : null, r.n_value !== undefined ? ["samples with value", r.n_value] : null])));
+      r.node.addEventListener("mouseleave", () => tip(null, null));
+      r.node.addEventListener("click", ev => bus.set(r.samples, undefined, ev.shiftKey ? "add" : "replace")); });
+    if (p.color) legendFor(legend, p.color, bus, null);
+    const missing = regions.filter(r => !r.node).map(r => r.region);
+    if (missing.length) legend.appendChild(el("span", { text: "not in SVG: " + missing.join(", ") }));
+    bus.on(draw);
+    return { draw, resize: () => draw(), canvas: () => { const cnv = document.createElement("canvas"); cnv.width = 10; cnv.height = 10; return cnv; }, filterable: true };
+  }
+
+  // ============================================================== GENOME
+  // Linear (zoomable) or circular genome map with gene, GC, coverage, variant and selection tracks.
+  function genomeView(ctx0) {
+    const { fig, wrap, head, legend, bus } = ctx0, p = fig.payload, H = fig.spec.height || 460, L = p.length;
+    const cv = makeCanvas(wrap, H), M = { l: 92, r: 14, t: 8, b: 24 };
+    const st = { layout: p.circular ? "circular" : "linear" };
+    let view = { a: 0, b: L }, hov = null, drag = null;
+    const tracks = [["genes", 46]];
+    if (p.gc) tracks.push(["gc", 46]);
+    if (p.coverage) tracks.push(["coverage", 70]);
+    if (p.variants) tracks.push(["variants", 50]);
+    if (p.selection) tracks.push(["selection", 56]);
+    const total = tracks.reduce((s, t) => s + t[1] + 10, 0);
+    const scale = (H - M.t - M.b - 18) / total;
+    const lay = []; { let y = M.t + 18; for (const [k, h] of tracks) { lay.push({ k, y, h: h * scale }); y += (h + 10) * scale; } }
+    const box = () => ({ x: M.l, w: cv.w - M.l - M.r });
+    const X = (pos, b) => b.x + (pos - view.a) / (view.b - view.a) * b.w;
+    const covMax = p.coverage ? Math.max(1, ...Array.from(p.coverage.values).filter(isFinite)) : 1;
+    const selMax = p.selection ? Math.max(1, ...Array.from(p.selection.score).filter(isFinite)) : 1;
+    function drawLinear() {
+      const c = cv.ctx, b = box(); c.clearRect(0, 0, cv.w, H);
+      c.font = "11px " + css("--vm-font"); c.textBaseline = "middle";
+      const ticks = niceTicks(view.a, view.b, Math.max(3, b.w / 110));
+      c.fillStyle = css("--vm-muted"); c.textAlign = "center"; c.strokeStyle = css("--vm-grid");
+      ticks.forEach(t => { const x = X(t, b); if (x < b.x || x > b.x + b.w) return; c.fillText(t >= 1000 ? (t / 1000).toLocaleString() + " kb" : t + " bp", x, M.t + 6);
+        c.beginPath(); c.moveTo(x + .5, M.t + 14); c.lineTo(x + .5, H - M.b); c.stroke(); });
+      for (const t of lay) {
+        c.fillStyle = css("--vm-fg"); c.textAlign = "right"; c.fillText({ genes: "Genes", gc: "GC", coverage: "Coverage", variants: "Variants (AF)", selection: p.selection ? p.selection.method || "Selection" : "" }[t.k], b.x - 8, t.y + t.h / 2);
+        c.save(); c.beginPath(); c.rect(b.x, t.y - 2, b.w, t.h + 4); c.clip();
+        if (t.k === "genes") {
+          c.strokeStyle = css("--vm-axis"); c.beginPath(); c.moveTo(b.x, t.y + t.h / 2); c.lineTo(b.x + b.w, t.y + t.h / 2); c.stroke();
+          p.genes.forEach((g, i) => { const x0 = X(g.start - 1, b), x1 = X(g.end, b), yy = g.strand === "-" ? t.y + t.h / 2 + 2 : t.y + 2, hh = t.h / 2 - 4;
+            if (x1 < b.x || x0 > b.x + b.w) return; const head = Math.min(8, (x1 - x0) * 0.4);
+            c.fillStyle = g.color; c.globalAlpha = hov && hov.k === "genes" && hov.i === i ? 1 : 0.9; c.beginPath();
+            if (g.strand === "-") { c.moveTo(x1, yy); c.lineTo(x0 + head, yy); c.lineTo(x0, yy + hh / 2); c.lineTo(x0 + head, yy + hh); c.lineTo(x1, yy + hh); }
+            else { c.moveTo(x0, yy); c.lineTo(x1 - head, yy); c.lineTo(x1, yy + hh / 2); c.lineTo(x1 - head, yy + hh); c.lineTo(x0, yy + hh); }
+            c.closePath(); c.fill(); c.globalAlpha = 1;
+            if (x1 - x0 > 60 && g.product) { c.fillStyle = "#fff"; c.font = "10px " + css("--vm-font"); c.textAlign = "center"; c.fillText(g.product.slice(0, Math.floor((x1 - x0) / 6)), (x0 + x1) / 2, yy + hh / 2); } });
+        } else if (t.k === "gc") {
+          const s = p.gc.starts, w = fig.spec.provenance ? 0 : 0; void w;
+          c.strokeStyle = css("--vm-axis"); c.setLineDash([3, 3]); const ym = t.y + t.h - p.gc.mean * t.h; c.beginPath(); c.moveTo(b.x, ym); c.lineTo(b.x + b.w, ym); c.stroke(); c.setLineDash([]);
+          c.strokeStyle = "#009E73"; c.lineWidth = 1.2; c.beginPath();
+          for (let k = 0; k < s.length; k++) { const x = X(s[k], b), y = t.y + t.h - p.gc.gc[k] * t.h; k ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke(); c.lineWidth = 1;
+        } else if (t.k === "coverage") {
+          const cv2 = p.coverage, nS = cv2.samples.length, nb = cv2.values.length / nS, W = cv2.window, rel = bus.samples.size > 0;
+          for (const pass of [0, 1]) for (let s = 0; s < nS; s++) { const sid = cv2.samples[s], sel = rel && bus.samples.has(sid);
+            if ((pass === 1) !== sel || !bus.allowed(sid)) continue;
+            c.strokeStyle = sel ? css("--vm-sel") : css("--vm-accent"); c.globalAlpha = rel ? (sel ? 0.95 : 0.1) : Math.max(0.15, 1 / Math.sqrt(nS)); c.lineWidth = sel ? 1.6 : 1;
+            c.beginPath(); let pen = false;
+            for (let k = 0; k < nb; k++) { const v = cv2.values[s * nb + k]; if (!isFinite(v)) { pen = false; continue; }
+              const x = X(k * W + W / 2, b), y = t.y + t.h - Math.log1p(v) / Math.log1p(covMax) * t.h; pen ? c.lineTo(x, y) : c.moveTo(x, y); pen = true; } c.stroke(); }
+          c.globalAlpha = 1; c.lineWidth = 1;
+        } else if (t.k === "variants") {
+          const v = p.variants, rel = bus.samples.size > 0;
+          for (let k = 0; k < v.pos.length; k++) { const x = X(v.pos[k], b); if (x < b.x || x > b.x + b.w) continue;
+            const smp = v.sample ? v.sample[k] : null; if (smp && !bus.allowed(smp)) continue;
+            const sel = rel && smp && bus.samples.has(smp), af = isFinite(v.af[k]) ? v.af[k] : 0.5, y = t.y + t.h - af * t.h;
+            c.globalAlpha = rel && !sel ? 0.15 : 0.85; c.strokeStyle = css("--vm-axis"); c.beginPath(); c.moveTo(x, t.y + t.h); c.lineTo(x, y); c.stroke();
+            c.fillStyle = sel ? css("--vm-sel") : v.type[k] === "snv" ? "#0072B2" : "#D55E00"; c.beginPath(); c.arc(x, y, 2.6, 0, 6.2832); c.fill(); }
+          c.globalAlpha = 1;
+        } else if (t.k === "selection") {
+          const s = p.selection, bw = Math.max(1, (X(3, b) - X(0, b)));
+          for (let k = 0; k < s.pos.length; k++) { const x = X(s.pos[k] - 1, b); if (x < b.x - bw || x > b.x + b.w) continue;
+            const cls = s.cls ? s.cls[k] : null, v = isFinite(s.score[k]) ? s.score[k] : 0;
+            c.fillStyle = cls === "positive" ? "#D55E00" : cls === "negative" ? "#0072B2" : "#BDBDBD";
+            const h = v / selMax * t.h; c.fillRect(x, t.y + t.h - h, bw, h); }
+        }
+        c.restore();
+      }
+      c.fillStyle = css("--vm-muted"); c.textAlign = "center"; c.textBaseline = "top"; c.font = "11px " + css("--vm-font");
+      c.fillText(`${Math.round(view.a).toLocaleString()}–${Math.round(view.b).toLocaleString()} of ${L.toLocaleString()} bp · wheel to zoom, drag to pan, double-click to reset`, b.x + b.w / 2, H - M.b + 6);
+    }
+    function drawCircular() {
+      const c = cv.ctx; c.clearRect(0, 0, cv.w, H);
+      const cx = cv.w / 2, cy = H / 2, R = Math.min(cv.w, H) / 2 - 20, ang = pos => -Math.PI / 2 + pos / L * 2 * Math.PI;
+      c.strokeStyle = css("--vm-axis"); c.beginPath(); c.arc(cx, cy, R * 0.8, 0, 6.2832); c.stroke();
+      p.genes.forEach(g => { const r = g.strand === "-" ? R * 0.72 : R * 0.8; c.strokeStyle = g.color; c.lineWidth = R * 0.07;
+        c.beginPath(); c.arc(cx, cy, r, ang(g.start), ang(g.end)); c.stroke(); });
+      c.lineWidth = 1;
+      if (p.gc) { c.strokeStyle = "#009E73"; c.beginPath(); p.gc.starts.forEach((s, k) => { const r = R * 0.5 + (p.gc.gc[k] - p.gc.mean) * R * 0.8, a = ang(s);
+        k ? c.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a)) : c.moveTo(cx + r * Math.cos(a), cy + r * Math.sin(a)); }); c.closePath(); c.stroke(); }
+      if (p.selection) p.selection.pos.forEach((pp, k) => { if (!p.selection.cls || p.selection.cls[k] !== "positive") return; const a = ang(pp);
+        c.strokeStyle = "#D55E00"; c.lineWidth = 2; c.beginPath(); c.moveTo(cx + R * 0.88 * Math.cos(a), cy + R * 0.88 * Math.sin(a)); c.lineTo(cx + R * 0.98 * Math.cos(a), cy + R * 0.98 * Math.sin(a)); c.stroke(); });
+      c.lineWidth = 1; c.fillStyle = css("--vm-fg"); c.font = "12px " + css("--vm-font"); c.textAlign = "center"; c.textBaseline = "middle";
+      c.fillText(`${p.ids[0]}`, cx, cy - 8); c.fillStyle = css("--vm-muted"); c.fillText(`${L.toLocaleString()} bp`, cx, cy + 10);
+    }
+    const draw = () => (st.layout === "circular" ? drawCircular() : drawLinear());
+    function hit(mx, my) {
+      if (st.layout !== "linear") return null; const b = box(), t = lay.find(t => my >= t.y - 2 && my <= t.y + t.h + 2); if (!t) return null;
+      const pos = view.a + (mx - b.x) / b.w * (view.b - view.a);
+      if (t.k === "genes") { const i = p.genes.findIndex(g => pos >= g.start - 1 && pos <= g.end); return i >= 0 ? { k: "genes", i, pos } : null; }
+      if (t.k === "variants") { let best = -1, bd = 6; p.variants.pos.forEach((v, k) => { const d = Math.abs(X(v, b) - mx); if (d < bd) { bd = d; best = k; } }); return best >= 0 ? { k: "variants", i: best, pos } : null; }
+      if (t.k === "selection") { let best = -1, bd = 4; p.selection.pos.forEach((v, k) => { const d = Math.abs(X(v, b) - mx); if (d < bd) { bd = d; best = k; } }); return best >= 0 ? { k: "selection", i: best, pos } : null; }
+      if (t.k === "coverage" || t.k === "gc") return { k: t.k, i: -1, pos };
+      return null;
+    }
+    const c = cv.c;
+    c.addEventListener("mousemove", ev => { const [mx, my] = pos(ev, c);
+      if (drag) { const b = box(), d = (mx - drag.x) / b.w * (drag.v.b - drag.v.a); let a = drag.v.a - d, e = drag.v.b - d; if (a < 0) { e -= a; a = 0; } if (e > L) { a -= e - L; e = L; } view = { a: Math.max(0, a), b: Math.min(L, e) }; draw(); return; }
+      hov = hit(mx, my); draw(); if (!hov) { tip(ev, null); return; }
+      if (hov.k === "genes") { const g = p.genes[hov.i]; tip(ev, tipTable(g.name || "gene", [["product", g.product || "hypothetical"], ["class", g.category], ["location", `${g.start}–${g.end} (${g.strand})`], ["length", `${g.end - g.start + 1} bp`]])); }
+      else if (hov.k === "variants") { const v = p.variants; tip(ev, tipTable(`${v.label[hov.i]} at ${v.pos[hov.i]}`, [["allele frequency", v.af[hov.i]], ["type", v.type[hov.i]], v.sample ? ["sample", v.sample[hov.i]] : null])); }
+      else if (hov.k === "selection") { const s = p.selection; tip(ev, tipTable(`codon site ${s.site[hov.i]}`, [["genome position", s.pos[hov.i]], [s.score_label, s.score[hov.i]], s.omega ? ["ω (β/α)", s.omega[hov.i]] : null, s.cls ? ["call", s.cls[hov.i]] : null])); }
+      else if (hov.k === "coverage") { const cv2 = p.coverage, k = Math.floor(hov.pos / cv2.window), nb = cv2.values.length / cv2.samples.length;
+        const vals = cv2.samples.map((sid, s) => [sid, cv2.values[s * nb + k]]).filter(x => isFinite(x[1])).sort((a, b2) => b2[1] - a[1]);
+        tip(ev, tipTable(`window ${k * cv2.window}–${(k + 1) * cv2.window}`, [["samples with data", vals.length], ...vals.slice(0, 5).map(([sid, v]) => [sid, v])])); }
+      else if (hov.k === "gc") { const k = Math.floor(hov.pos / (p.gc.starts[1] - p.gc.starts[0] || 1)); tip(ev, tipTable(`position ${Math.round(hov.pos)}`, [["GC", p.gc.gc[k]], ["GC skew", p.gc.skew[k]]])); } });
+    c.addEventListener("mouseleave", () => { hov = null; tip(null, null); draw(); });
+    c.addEventListener("mousedown", ev => { const [x] = pos(ev, c); drag = { x, v: { ...view } }; });
+    window.addEventListener("mouseup", () => { drag = null; });
+    c.addEventListener("click", ev => { if (hov && hov.k === "variants" && p.variants.sample) bus.set([p.variants.sample[hov.i]], undefined, ev.shiftKey ? "add" : "replace"); });
+    c.addEventListener("wheel", ev => { ev.preventDefault(); if (st.layout !== "linear") return; const [mx] = pos(ev, c), b = box(), at = view.a + (mx - b.x) / b.w * (view.b - view.a), f = Math.exp(ev.deltaY * 0.0015);
+      let a = at - (at - view.a) * f, e = at + (view.b - at) * f; if (e - a < 30) return; view = { a: Math.max(0, a), b: Math.min(L, e) }; draw(); }, { passive: false });
+    c.addEventListener("dblclick", () => { view = { a: 0, b: L }; draw(); });
+    const sel = el("select", { class: "vm-select", title: "Genome layout", onchange: e => { st.layout = e.target.value; draw(); } },
+      ["linear", "circular"].map(l => { const o = el("option", { value: l, text: l }); if (l === st.layout) o.selected = true; return o; }));
+    head.insertBefore(sel, head.querySelector(".vm-tools"));
+    p.classes.forEach(k => legend.appendChild(el("span", {}, [el("i", { style: `background:${k.color}` }), k.name])));
+    if (p.selection) legend.appendChild(el("span", {}, [el("i", { style: "background:#D55E00" }), "positive selection ", el("i", { style: "background:#0072B2" }), "negative"]));
+    if (p.coverage) legend.appendChild(el("span", { text: "coverage: log scale; select samples elsewhere to highlight their profiles" }));
+    bus.on(draw);
+    return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c, filterable: true };
+  }
+
+  // ================================================================= MSA
+  const NT_COLORS = { A: "#64BB5D", C: "#4B8BBE", G: "#F0A830", T: "#E0525B", U: "#E0525B" };
+  const AA_GROUPS = [["AVLIMFWC", "#80A0F0"], ["KR", "#F01505"], ["DE", "#C048C0"], ["NQST", "#15C015"], ["G", "#F09048"], ["P", "#C0C000"], ["HY", "#15A4A4"]];
+  function residueColor(ch, alphabet) {
+    if (ch === "-" || ch === ".") return null;
+    if (alphabet === "dna") return NT_COLORS[ch] || "#C8C8C8";
+    for (const [g, col] of AA_GROUPS) if (g.includes(ch)) return col;
+    return "#C8C8C8";
+  }
+  function msaView(ctx0) {
+    const { fig, wrap, legend, bus } = ctx0, p = fig.payload, H = fig.spec.height || 480;
+    const cv = makeCanvas(wrap, H), R = p.names.length, C = p.seqs.length / R, M = { l: 150, r: 10, t: 4, b: 20 };
+    const TR = [["Conservation", 30], ["Information", 30]]; if (p.selection) TR.push([p.selection.method || "Selection", 30]);
+    const topH = TR.reduce((s, t) => s + t[1] + 6, 0);
+    let col0 = 0, row0 = 0, cw = 12, rh = 14, hov = null, drag = null;
+    const fitW = () => cv.w - M.l - M.r, fitH = () => H - M.t - M.b - topH;
+    const selCol = new Float32Array(C).fill(NaN), selCls = new Array(C).fill(null);
+    if (p.selection) p.selection.site.forEach((s, k) => { for (let f = 0; f < p.selection.frame; f++) { const j = (s - 1) * p.selection.frame + f; if (j < C) { selCol[j] = p.selection.score[k]; selCls[j] = p.selection.cls ? p.selection.cls[k] : null; } } });
+    const selMax = Math.max(1, ...Array.from(selCol).filter(isFinite));
+    function draw() {
+      const c = cv.ctx; c.clearRect(0, 0, cv.w, H);
+      const nC = Math.min(C - col0, Math.ceil(fitW() / cw)), nR = Math.min(R - row0, Math.ceil(fitH() / rh)), x0 = M.l, y0 = M.t + topH;
+      // tracks
+      let ty = M.t;
+      TR.forEach(([name, h]) => { c.fillStyle = css("--vm-muted"); c.font = "10px " + css("--vm-font"); c.textAlign = "right"; c.textBaseline = "middle"; c.fillText(name, x0 - 6, ty + h / 2);
+        for (let j = 0; j < nC; j++) { const col = col0 + j; let v, colr;
+          if (name === "Conservation") { v = p.cons_freq[col] * (1 - p.gap[col]); colr = cmapCss("viridis", v); }
+          else if (name === "Information") { v = p.info[col] / p.maxbits; colr = "#4B6A88"; }
+          else { v = isFinite(selCol[col]) ? selCol[col] / selMax : 0; colr = selCls[col] === "positive" ? "#D55E00" : selCls[col] === "negative" ? "#0072B2" : "#BDBDBD"; }
+          c.fillStyle = colr; const hh = Math.max(0, v) * h; c.fillRect(x0 + j * cw, ty + h - hh, Math.max(1, cw - (cw > 4 ? 1 : 0)), hh); }
+        if (name === "Information" && cw >= 9) { c.font = `bold ${Math.min(12, cw)}px ${css("--vm-mono")}`; c.textAlign = "center"; c.textBaseline = "bottom";
+          for (let j = 0; j < nC; j++) { const col = col0 + j; c.fillStyle = residueColor(p.consensus[col], p.alphabet) || css("--vm-muted"); c.fillText(p.consensus[col], x0 + j * cw + cw / 2, ty + h); } }
+        ty += h + 6; });
+      // residues
+      const rel = bus.features.size > 0;
+      for (let i = 0; i < nR; i++) { const r = row0 + i, y = y0 + i * rh, sel = rel && bus.features.has(p.names[r]);
+        c.fillStyle = sel ? css("--vm-sel") : p.linked[r] ? css("--vm-fg") : css("--vm-muted"); c.font = Math.min(11, rh - 2) + "px " + css("--vm-font"); c.textAlign = "right"; c.textBaseline = "middle";
+        if (rh >= 7) c.fillText(p.names[r].length > 22 ? p.names[r].slice(0, 21) + "…" : p.names[r], x0 - 6, y + rh / 2);
+        c.globalAlpha = rel && !sel ? 0.35 : 1;
+        for (let j = 0; j < nC; j++) { const col = col0 + j, ch = String.fromCharCode(p.seqs[r * C + col]), fill = residueColor(ch, p.alphabet);
+          const mismatch = ch !== p.consensus[col];
+          if (fill) { c.fillStyle = fill; c.globalAlpha = (rel && !sel ? 0.35 : 1) * (mismatch ? 1 : 0.55); c.fillRect(x0 + j * cw, y, cw - (cw > 4 ? 1 : 0), rh - (rh > 4 ? 1 : 0)); }
+          if (cw >= 9 && rh >= 10 && ch !== "-") { c.globalAlpha = rel && !sel ? 0.4 : 1; c.fillStyle = "#1f2328"; c.font = `${Math.min(11, rh - 2)}px ${css("--vm-mono")}`; c.textAlign = "center"; c.fillText(ch, x0 + j * cw + cw / 2, y + rh / 2 + 0.5); } }
+        c.globalAlpha = 1; }
+      c.fillStyle = css("--vm-muted"); c.font = "11px " + css("--vm-font"); c.textAlign = "center"; c.textBaseline = "top";
+      c.fillText(`columns ${col0 + 1}–${col0 + nC} of ${C.toLocaleString()} · rows ${row0 + 1}–${row0 + nR} of ${R} · wheel scrolls (shift: rows, ctrl/⌘: zoom), double-click resets`, x0 + fitW() / 2, H - M.b + 4);
+    }
+    const c = cv.c;
+    function at(mx, my) { const j = Math.floor((mx - M.l) / cw), i = Math.floor((my - M.t - topH) / rh); return { col: col0 + j, row: row0 + i, inCols: mx >= M.l && j >= 0 && col0 + j < C, inRows: my >= M.t + topH && i >= 0 && row0 + i < R }; }
+    c.addEventListener("wheel", ev => { ev.preventDefault();
+      if (ev.ctrlKey || ev.metaKey) { const f = ev.deltaY > 0 ? 0.85 : 1.18; cw = Math.max(1, Math.min(24, cw * f)); rh = Math.max(2, Math.min(18, rh * f)); }
+      else if (ev.shiftKey) row0 = Math.max(0, Math.min(R - 1, row0 + Math.sign(ev.deltaY || ev.deltaX) * 3));
+      else col0 = Math.max(0, Math.min(C - 1, col0 + Math.round((ev.deltaY + ev.deltaX) / cw)));
+      draw(); }, { passive: false });
+    c.addEventListener("mousedown", ev => { const [x, y] = pos(ev, c); drag = { x, y, c0: col0, r0: row0 }; });
+    window.addEventListener("mouseup", () => { drag = null; });
+    c.addEventListener("mousemove", ev => { const [mx, my] = pos(ev, c);
+      if (drag) { col0 = Math.max(0, Math.min(C - 1, drag.c0 - Math.round((mx - drag.x) / cw))); row0 = Math.max(0, Math.min(R - 1, drag.r0 - Math.round((my - drag.y) / rh))); draw(); return; }
+      const h = at(mx, my); hov = h; if (!h.inCols) { tip(ev, null); return; }
+      const rows = [["column", h.col + 1], ["consensus", `${p.consensus[h.col]} (${(p.cons_freq[h.col] * 100).toFixed(0)}%)`], ["gaps", `${(p.gap[h.col] * 100).toFixed(0)}%`], ["information", `${p.info[h.col].toFixed(2)} bits`]];
+      if (p.selection && isFinite(selCol[h.col])) rows.push([p.selection.score_label, selCol[h.col]], ["call", selCls[h.col]]);
+      tip(ev, tipTable(h.inRows ? `${p.names[h.row]}: ${String.fromCharCode(p.seqs[h.row * C + h.col])}` : `column ${h.col + 1}`, rows)); });
+    c.addEventListener("mouseleave", () => tip(null, null));
+    c.addEventListener("click", ev => { const [mx, my] = pos(ev, c), h = at(mx, my); if (!h.inRows || mx > M.l) return; bus.set(undefined, [p.names[h.row]], ev.shiftKey ? "toggle" : "replace"); });
+    c.addEventListener("dblclick", () => { col0 = 0; row0 = 0; cw = 12; rh = 14; draw(); });
+    if (p.alphabet === "dna") Object.entries(NT_COLORS).slice(0, 4).forEach(([k, v]) => legend.appendChild(el("span", {}, [el("i", { style: `background:${v}` }), k])));
+    else AA_GROUPS.forEach(([g, v]) => legend.appendChild(el("span", {}, [el("i", { style: `background:${v}` }), g])));
+    legend.appendChild(el("span", { text: "faded = matches consensus · click a name to select it" }));
+    bus.on(draw);
+    return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c, filterable: false };
+  }
+
   // ================================================================ PANELS
   const VIEWS = { heatmap: heatmapView, embedding: scatterView, prevalence: scatterView, modality_comparison: scatterView,
     associations: scatterView, composition: compositionView, diversity: diversityView, rank_abundance: rankView,
-    lines: linesView, upset: upsetView };
+    lines: linesView, upset: upsetView, tree: treeView, trajectories: trajView, geomap: geoView, anatomy: anatomyView, genome: genomeView, msa: msaView };
 
   function provenancePanel(fig) {
     const s = fig.spec, box = el("div", { class: "vm-prov" });

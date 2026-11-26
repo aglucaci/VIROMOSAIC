@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy as _copy
 import datetime as _dt
 import os
+import re
 import warnings
 from dataclasses import dataclass, field
 
@@ -89,6 +90,10 @@ class MosaicData:
         self.phylogenies: dict[str, str] = {}
         self.genomes: dict[str, str] = {}
         self.annotations: pd.DataFrame | None = None
+        self.alignments: dict = {}                      #: name -> io.genomics.Alignment
+        self.variants: pd.DataFrame | None = None       #: seqid, pos, ref, alt, af, dp, type[, sample]
+        self.coverage: pd.DataFrame | None = None       #: seqid, start, end, value, sample
+        self.selection: dict = {}                       #: name -> {method, sites, branches, tests, seqid, ...}
         self.associations: dict[str, pd.DataFrame] = {}
         self.selections: dict[str, Selection] = {}
         self.provenance = Provenance()
@@ -239,6 +244,63 @@ class MosaicData:
         feats.index.name = "feature_id"
         self.features = feats
         self.provenance.record("add_genomes", {}, input=_src_info(fasta), n_sequences=len(seqs))
+
+    def tree(self, name: str | None = None):
+        """A stored phylogeny as a :class:`viromosaic.phylo.Tree`."""
+        from ..phylo import read_tree
+
+        if not self.phylogenies:
+            raise KeyError("no phylogenies")
+        return read_tree(self.phylogenies[name or next(iter(self.phylogenies))])
+
+    def add_alignment(self, src, name: str | None = None) -> str:
+        """Attach a multiple sequence alignment (FASTA/PHYLIP/Stockholm/NEXUS path or Alignment)."""
+        from ..io.genomics import Alignment, read_alignment
+
+        aln = src if isinstance(src, Alignment) else read_alignment(src)
+        name = name or (os.path.splitext(os.path.basename(os.fspath(src)))[0] if not isinstance(src, Alignment) else "alignment")
+        self.alignments[name] = aln
+        self.provenance.record("add_alignment", {"name": name}, input=_src_info(src), n_sequences=len(aln.names),
+                               length=aln.length, alphabet=aln.alphabet)
+        return name
+
+    def add_variants(self, vcf, append: bool = True) -> None:
+        """Attach variant calls (VCF; one row per sample and ALT allele)."""
+        from ..io.genomics import read_vcf
+
+        v = read_vcf(vcf, per_sample=True)
+        self.variants = pd.concat([self.variants, v], ignore_index=True) if (append and self.variants is not None) else v
+        self.provenance.record("add_variants", {}, input=_src_info(vcf), n_records=len(v))
+
+    def add_coverage(self, path, sample: str | None = None, kind: str = "auto", append: bool = True) -> None:
+        """Attach per-position coverage: bedGraph (``bedtools genomecov -bg[a]``) or ``samtools depth``."""
+        from ..io.genomics import read_bedgraph, read_depth
+
+        p = os.fspath(path)
+        if kind == "auto":
+            kind = "bedgraph" if re.search(r"\.(bedgraph|bg|bdg)(\.gz)?$", p, re.I) else "depth"
+        c = read_bedgraph(p, sample=sample) if kind == "bedgraph" else read_depth(p, samples=[sample] if sample else None)
+        self.coverage = pd.concat([self.coverage, c], ignore_index=True) if (append and self.coverage is not None) else c
+        self.provenance.record("add_coverage", {"kind": kind, "sample": sample}, input=_src_info(path), n_intervals=len(c))
+
+    def add_selection(self, hyphy_json, name: str | None = None, *, seqid: str | None = None, gene: str | None = None,
+                      offset: int = 1, alignment: str | None = None, codon: bool = True,
+                      threshold: float | None = None) -> str:
+        """Attach a HyPhy result (FEL, MEME, SLAC, FUBAR, BUSTED, aBSREL, RELAX JSON). ``seqid`` and
+        ``offset`` (1-based genome position of codon site 1) place site results on a genome track;
+        ``alignment`` links them to a stored alignment."""
+        from ..io.genomics import read_hyphy
+
+        r = read_hyphy(hyphy_json, threshold=threshold)
+        name = name or f"{r.method}_{gene or os.path.splitext(os.path.basename(os.fspath(hyphy_json)))[0]}"
+        self.selection[name] = {"method": r.method, "sites": r.sites, "branches": r.branches, "tests": r.tests,
+                                "tree": r.tree, "seqid": seqid, "gene": gene, "offset": offset, "alignment": alignment,
+                                "codon": codon}
+        n_pos = int((r.sites["selection"] == "positive").sum()) if r.sites is not None and "selection" in r.sites else None
+        self.provenance.record("add_selection", {"name": name, "seqid": seqid, "gene": gene, "offset": offset,
+                                                 "threshold": threshold}, input=_src_info(hyphy_json), method=r.method,
+                               n_positive_sites=n_pos)
+        return name
 
     def add_annotations(self, gff3) -> None:
         from ..io.tables import read_gff3

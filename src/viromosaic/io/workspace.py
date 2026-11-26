@@ -121,6 +121,10 @@ def write_workspace(data: MosaicData, path, table_format: str = "auto") -> Path:
             "associations": sorted(data.associations),
             "has_genomes": bool(data.genomes),
             "has_annotations": data.annotations is not None,
+            "alignments": sorted(getattr(data, "alignments", {}) or {}),
+            "has_variants": getattr(data, "variants", None) is not None,
+            "has_coverage": getattr(data, "coverage", None) is not None,
+            "selection": sorted(getattr(data, "selection", {}) or {}),
         }
         for t in ("samples", "participants", "features"):
             df = getattr(data, t)
@@ -156,6 +160,21 @@ def write_workspace(data: MosaicData, path, table_format: str = "auto") -> Path:
                         "".join(f">{k}\n{v}\n" for k, v in data.genomes.items()).encode())
         if data.annotations is not None:
             store.write("annotations/annotations.tsv", data.annotations.to_csv(sep="\t", index=False).encode())
+        for k, aln in (getattr(data, "alignments", {}) or {}).items():
+            store.write(f"alignments/{k}.fasta", "".join(f">{n}\n{s}\n" for n, s in zip(aln.names, aln.seqs)).encode())
+            store.write(f"alignments/{k}.json", json.dumps({"alphabet": aln.alphabet, "annotations": aln.annotations},
+                                                          default=str).encode())
+        if getattr(data, "variants", None) is not None:
+            store.write("genomics/variants.tsv", data.variants.drop(columns=["info"], errors="ignore")
+                        .to_csv(sep="\t", index=False).encode())
+        if getattr(data, "coverage", None) is not None:
+            store.write("genomics/coverage.tsv", data.coverage.to_csv(sep="\t", index=False).encode())
+        for k, r in (getattr(data, "selection", {}) or {}).items():
+            meta = {x: r.get(x) for x in ("method", "tests", "tree", "seqid", "gene", "offset", "alignment", "codon")}
+            store.write(f"selection/{k}/meta.json", json.dumps(meta, default=str).encode())
+            for part in ("sites", "branches"):
+                if r.get(part) is not None:
+                    store.write(f"selection/{k}/{part}.tsv", r[part].to_csv(sep="\t", index=False).encode())
         store.write("selections.json", json.dumps([s.to_dict() for s in data.selections.values()], indent=2).encode())
         data.provenance.record("write_workspace", {"path": str(path), "table_format": table_format})
         store.write("provenance.json", data.provenance.to_json().encode())
@@ -224,6 +243,29 @@ def read_workspace(path) -> MosaicData:
                     data.genomes[name] += line.strip()
         if manifest.get("has_annotations"):
             data.annotations = pd.read_csv(io.BytesIO(store.read("annotations/annotations.tsv")), sep="\t")
+        if manifest.get("alignments"):
+            from .genomics import Alignment
+
+            for k in manifest["alignments"]:
+                names, seqs = [], []
+                for line in store.read(f"alignments/{k}.fasta").decode().splitlines():
+                    if line.startswith(">"):
+                        names.append(line[1:])
+                        seqs.append("")
+                    elif names:
+                        seqs[-1] += line.strip()
+                meta = json.loads(store.read(f"alignments/{k}.json"))
+                data.alignments[k] = Alignment(names, seqs, meta.get("alphabet", ""), meta.get("annotations") or {})
+        if manifest.get("has_variants"):
+            data.variants = pd.read_csv(io.BytesIO(store.read("genomics/variants.tsv")), sep="\t")
+        if manifest.get("has_coverage"):
+            data.coverage = pd.read_csv(io.BytesIO(store.read("genomics/coverage.tsv")), sep="\t")
+        for k in manifest.get("selection", []):
+            meta = json.loads(store.read(f"selection/{k}/meta.json"))
+            for part in ("sites", "branches"):
+                rel = f"selection/{k}/{part}.tsv"
+                meta[part] = pd.read_csv(io.BytesIO(store.read(rel)), sep="\t") if store.exists(rel) else None
+            data.selection[k] = meta
         if store.exists("selections.json"):
             for s in json.loads(store.read("selections.json")):
                 data.selections[s["name"]] = Selection.from_dict(s)
