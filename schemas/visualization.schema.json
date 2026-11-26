@@ -1,0 +1,68 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://viromosaic.org/schemas/visualization.schema.json",
+  "title": "VIROMOSAIC visualization specification",
+  "description": "Declarative description of a single view. Shared by the Python API, the HTML renderer and the JavaScript SDK.",
+  "type": "object",
+  "required": ["schema_version", "view"],
+  "properties": {
+    "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$" },
+    "view": {
+      "type": "string",
+      "description": "Built-in views: heatmap, embedding, composition, diversity, prevalence, rank_abundance, modality_comparison, associations. Plugins may register more."
+    },
+    "title": { "type": "string" },
+    "data": {
+      "type": "object",
+      "properties": {
+        "modality": { "type": ["string", "null"] },
+        "layer": { "type": ["string", "null"] },
+        "basis": { "type": ["string", "null"] },
+        "rank": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "encoding": {
+      "type": "object",
+      "properties": {
+        "x": { "type": ["string", "null"] },
+        "y": { "type": ["string", "null"] },
+        "color": { "type": ["string", "null"] },
+        "groupby": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "color_scale": { "type": "string" },
+    "interactions": {
+      "type": "object",
+      "properties": {
+        "zoom": { "type": "boolean" },
+        "hover": { "type": "boolean" },
+        "selection": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "call": {
+      "type": "object",
+      "description": "Python call that reproduces this view.",
+      "required": ["function", "kwargs"],
+      "properties": {
+        "function": { "type": "string" },
+        "kwargs": { "type": "object" }
+      }
+    },
+    "provenance": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["label", "value"],
+        "properties": {
+          "label": { "type": "string" },
+          "value": {}
+        }
+      }
+    },
+    "notes": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": true
+}

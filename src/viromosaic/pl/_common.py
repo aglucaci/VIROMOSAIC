@@ -1,0 +1,117 @@
+"""Shared helpers for building figure payloads."""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from .._version import __version__
+
+# Colour-blind-safe categorical palette (Okabe–Ito followed by Paul Tol's muted/bright sets).
+CATEGORICAL = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00", "#332288", "#999933",
+               "#882255", "#44AA99", "#DDCC77", "#AA4499", "#117733", "#88CCEE", "#CC6677", "#661100",
+               "#6699CC", "#AA7744", "#4477AA", "#BBBBBB"]
+OTHER_COLOR = "#9E9E9E"
+UNCLASSIFIED_COLOR = "#D9D9D9"
+MISSING_COLOR = "#F2F2F2"
+
+
+def category_colors(categories) -> list[str]:
+    out, k = [], 0
+    for c in categories:
+        s = str(c)
+        if s == "Other":
+            out.append(OTHER_COLOR)
+        elif s.startswith("Unclassified"):
+            out.append(UNCLASSIFIED_COLOR)
+        else:
+            out.append(CATEGORICAL[k % len(CATEGORICAL)])
+            k += 1
+    return out
+
+
+def is_categorical(s: pd.Series) -> bool:
+    if isinstance(s.dtype, pd.CategoricalDtype) or s.dtype == bool or s.dtype == object:
+        return True
+    if pd.api.types.is_string_dtype(s.dtype):
+        return True
+    return False
+
+
+def encode_color(s: pd.Series | None, name: str | None, cmap: str = "viridis") -> dict | None:
+    if s is None:
+        return None
+    if is_categorical(s):
+        vals = s.astype(object).where(s.notna(), None)
+        cats = [c for c in pd.unique(vals.dropna().astype(str))]
+        try:
+            cats = sorted(cats, key=lambda x: (float(x), x))
+        except ValueError:
+            cats = sorted(cats)
+        lookup = {c: i for i, c in enumerate(cats)}
+        codes = np.array([lookup.get(str(v), -1) if v is not None else -1 for v in vals], dtype=np.int32)
+        return {"type": "categorical", "name": name, "categories": cats, "colors": category_colors(cats),
+                "codes": codes, "missing_color": MISSING_COLOR}
+    v = pd.to_numeric(s, errors="coerce").to_numpy(dtype=float)
+    fin = v[np.isfinite(v)]
+    return {"type": "continuous", "name": name, "values": v.astype(np.float32), "cmap": cmap,
+            "min": float(fin.min()) if fin.size else 0.0, "max": float(fin.max()) if fin.size else 1.0,
+            "missing_color": MISSING_COLOR}
+
+
+def hover_fields(obs: pd.DataFrame, ids, fields) -> dict:
+    out = {}
+    for f in fields:
+        if f in obs.columns:
+            col = obs[f].reindex(ids)
+            if pd.api.types.is_datetime64_any_dtype(col):
+                col = col.dt.strftime("%Y-%m-%d")
+            out[f] = [None if (isinstance(x, float) and np.isnan(x)) or x is None else
+                      (round(x, 4) if isinstance(x, float) else str(x) if not isinstance(x, (int, bool)) else x)
+                      for x in col.tolist()]
+    return out
+
+
+def default_hover(obs: pd.DataFrame, extra=()) -> list[str]:
+    pref = ["participant_id", "site", "cohort", "timepoint", "environment", "collection_date", "sequencing_depth"]
+    fields = [c for c in list(extra) + pref if c and c in obs.columns]
+    seen, out = set(), []
+    for f in fields:
+        if f not in seen:
+            seen.add(f)
+            out.append(f)
+    return out[:7]
+
+
+def layer_description(data, modality: str, layer: str) -> str:
+    if layer == "raw":
+        return f"raw ({data.modality(modality).measurement})"
+    for e in reversed(data.provenance.entries):
+        if e["step"] == "pp.normalize" and e["params"].get("output_layer") == layer and e["params"].get("modality") == modality:
+            p = e["params"]
+            extra = f", pseudocount {p['pseudocount']}" if p.get("pseudocount") else ""
+            return f"{p['method']} of '{p['layer']}'{extra}"
+    return layer
+
+
+def missing_summary(states: np.ndarray) -> str:
+    from ..data.states import ObsState
+
+    parts = []
+    for s in ObsState:
+        if s is ObsState.OBSERVED:
+            continue
+        n = int((states == s).sum())
+        if n:
+            parts.append(f"{n:,} {s.label.lower()}")
+    return "explicitly tracked: " + (", ".join(parts) if parts else "none")
+
+
+def provenance_rows(**kw) -> list[dict]:
+    rows = [{"label": k.replace("_", " ").capitalize(), "value": v} for k, v in kw.items() if v is not None]
+    rows.append({"label": "Software version", "value": f"VIROMOSAIC {__version__}"})
+    return rows
+
+
+def clean_kwargs(kw: dict) -> dict:
+    return {k: (list(v) if isinstance(v, tuple) else v) for k, v in kw.items()
+            if k != "data" and v is not None and not k.startswith("_")}

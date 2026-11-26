@@ -1,0 +1,541 @@
+"""Built-in views. Each function prepares data in Python (where biological correctness
+lives) and returns a :class:`Figure` rendered by the shared JS/matplotlib renderers."""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from .. import tl
+from ..data.mosaic import MosaicData
+from ..data.states import ObsState, state_legend
+from ._common import (category_colors, clean_kwargs, default_hover, encode_color, hover_fields,
+                      layer_description, missing_summary, provenance_rows)
+from .figure import Figure
+
+
+def _default_layer(mod, preferred=("relative_abundance",)):
+    for p in preferred:
+        if p in mod.layers:
+            return p
+    return "raw"
+
+
+def _transform(values: np.ndarray, how: str):
+    if how == "none":
+        return values, "value"
+    if how == "log1p":
+        return np.log1p(np.maximum(values, 0)), "log(1 + x)"
+    if how == "log10":
+        pos = values[np.isfinite(values) & (values > 0)]
+        pc = float(pos.min()) / 2 if pos.size else 1e-6
+        return np.log10(np.maximum(values, 0) + pc), f"log10(x + {pc:.2g})"
+    if how == "zscore":
+        mu = np.nanmean(values, axis=1, keepdims=True)
+        sd = np.nanstd(values, axis=1, keepdims=True)
+        return (values - mu) / np.where(sd > 0, sd, 1), "row z-score"
+    raise ValueError("transform must be 'log1p', 'log10', 'zscore' or 'none'")
+
+
+# ===================================================================== heatmap
+def heatmap(data: MosaicData, *, modality: str | None = None, layer: str | None = None, groupby: str | None = None,
+            feature_rank: str | None = None, top_features: int | None = None, features=None, samples=None,
+            cluster_samples: bool = True, cluster_features: bool = True, annotations=None,
+            row_annotation: str | None = "auto", transform: str | None = None, cmap: str | None = None,
+            max_rows: int = 800, max_cols: int = 3000, title: str | None = None, height: int = 520) -> Figure:
+    """Features (or taxa at ``feature_rank``) × samples heatmap.
+
+    Non-observed cells keep their state (NA / below detection / not assayed) and are
+    drawn distinctly. When there are more rows/columns than ``max_rows``/``max_cols``
+    the matrix is aggregated into blocks that retain mean, max and prevalence so rare
+    but strongly detected features remain visible (multiscale level of detail).
+    """
+    kw = clean_kwargs(locals())
+    mod = data.modality(modality)
+    layer = layer or _default_layer(mod)
+    sids = data.samples.index if samples is None else pd.Index([str(s) for s in samples])
+    obs = data.obs_table().reindex(sids)
+    v, st = mod.to_samples(sids, layer)              # samples × features
+    raw_v, _ = mod.to_samples(sids, "raw")
+    feat_ids = mod.var_names
+    if features is not None:
+        keep = feat_ids.get_indexer(pd.Index([str(f) for f in features]))
+        keep = keep[keep >= 0]
+        v, st, raw_v, feat_ids = v[:, keep], st[:, keep], raw_v[:, keep], feat_ids[keep]
+    row_entity, row_members = "feature", None
+    if feature_rank:
+        labels = data.taxonomy_labels(feature_rank, feat_ids)
+        codes, taxa = pd.factorize(labels.to_numpy())
+        G = np.zeros((len(feat_ids), len(taxa)))
+        G[np.arange(len(codes)), codes] = 1
+        o = st == 0
+        nobs = o.astype(float) @ G
+        v = np.where(nobs > 0, np.where(o, v, 0) @ G, np.nan)
+        raw_v = np.where(nobs > 0, np.where(o, raw_v, 0) @ G, np.nan)
+        st = np.where(nobs > 0, 0, np.where((st == ObsState.NOT_ASSAYED).all(axis=1, keepdims=True),
+                                            ObsState.NOT_ASSAYED, ObsState.MISSING)).astype(np.uint8)
+        row_members = [list(feat_ids[codes == i]) for i in range(len(taxa))]
+        feat_ids = pd.Index(taxa)
+        row_entity = "taxon"
+    M = v.T                                           # rows × samples
+    S = st.T
+    R = raw_v.T
+    if top_features is not None and M.shape[0] > top_features:
+        with np.errstate(all="ignore"):
+            score = np.nanmean(np.where(S == 0, M, np.nan), axis=1)
+        top = np.argsort(-np.nan_to_num(score, nan=-np.inf))[:top_features]
+        M, S, R, feat_ids = M[top], S[top], R[top], feat_ids[top]
+        if row_members is not None:
+            row_members = [row_members[i] for i in top]
+    if transform is None:
+        transform = "none" if (layer in ("clr",) or mod.measurement.startswith("log")) else (
+            "log10" if layer in ("relative_abundance", "cpm", "tpm") else "log1p")
+    T, value_label = _transform(np.where(S == 0, M, np.nan), transform)
+    cmap = cmap or ("rdbu" if transform in ("zscore",) or layer == "clr" else "viridis")
+    notes = []
+    # ---- column order: group, then clustering within group
+    col_order = np.arange(len(sids))
+    groups = []
+    gvals = obs[groupby].astype(str).where(obs[groupby].notna(), "NA").to_numpy() if groupby else None
+    if groupby:
+        cats = sorted(pd.unique(gvals))
+        col_order = []
+        for c in cats:
+            idx = np.flatnonzero(gvals == c)
+            if cluster_samples and 2 < len(idx) <= 3000:
+                idx = idx[tl.hierarchical_order(np.nan_to_num(T[:, idx].T, nan=np.nanmin(T) if np.isfinite(T).any() else 0))]
+            groups.append({"name": c, "start": len(col_order), "end": len(col_order) + len(idx)})
+            col_order.extend(idx.tolist())
+        col_order = np.array(col_order, dtype=int)
+    elif cluster_samples and 2 < len(sids) <= 3000:
+        col_order = tl.hierarchical_order(np.nan_to_num(T.T, nan=np.nanmin(T) if np.isfinite(T).any() else 0))
+    # ---- row order
+    row_order = np.arange(M.shape[0])
+    if cluster_features and 2 < M.shape[0] <= 4000:
+        fill = np.nanmin(T) if np.isfinite(T).any() else 0
+        row_order = tl.hierarchical_order(np.nan_to_num(T, nan=fill))
+    elif M.shape[0] > 4000:
+        rk = data.taxonomy_ranks
+        key = data.taxonomy_labels(rk[-1], feat_ids).to_numpy() if (rk and row_entity == "feature") else np.zeros(M.shape[0])
+        with np.errstate(all="ignore"):
+            ab = -np.nan_to_num(np.nanmean(T, axis=1), nan=0)
+        row_order = np.lexsort((ab, key))
+        notes.append("Rows ordered by taxonomy then mean abundance (too many to cluster).")
+    T, S, R = T[row_order][:, col_order], S[row_order][:, col_order], R[row_order][:, col_order]
+    feat_ids = feat_ids[row_order]
+    if row_members is not None:
+        row_members = [row_members[i] for i in row_order]
+    col_ids = sids[col_order]
+    # ---- level of detail
+    agg = None
+    n_rows_full, n_cols_full = T.shape
+    rb = min(T.shape[0], max_rows)
+    cb = min(T.shape[1], max_cols)
+    if (rb, cb) != T.shape:
+        bs = tl.block_summary(np.nan_to_num(T, nan=0), S, rb, cb)
+        braw = tl.block_summary(np.nan_to_num(R, nan=0), S, rb, cb)
+        members = [list(feat_ids[bs["row_bin"] == i]) for i in range(rb)]
+        if row_members is not None:
+            members = [sum((row_members[j] for j in np.flatnonzero(bs["row_bin"] == i)), []) for i in range(rb)]
+        col_members = [list(col_ids[bs["col_bin"] == j]) for j in range(cb)]
+        agg = {"mean": bs["mean"], "max": bs["max"], "prevalence": braw["prevalence"], "n": bs["n"],
+               "missing": bs["missing"], "rows_full": n_rows_full, "cols_full": n_cols_full,
+               "col_members": col_members if cb != n_cols_full else None}
+        Tshow = bs["mean"]
+        Sshow = np.where(bs["n"] > 0, 0, ObsState.MISSING).astype(np.uint8)
+        row_labels = [f"{feat_ids[bs['row_bin'] == i][0]} … (+{int((bs['row_bin'] == i).sum()) - 1})"
+                      if (bs["row_bin"] == i).sum() > 1 else str(feat_ids[bs["row_bin"] == i][0]) for i in range(rb)]
+        row_members = members
+        if cb != n_cols_full:
+            col_ids_show = [f"{m[0]} … (+{len(m) - 1})" if len(m) > 1 else m[0] for m in col_members]
+            groups = []
+            notes.append(f"Columns aggregated: {n_cols_full:,} samples into {cb:,} blocks.")
+        else:
+            col_ids_show = list(col_ids)
+        notes.append(f"Rows aggregated: {n_rows_full:,} {row_entity}s into {rb:,} blocks; block statistic "
+                     "selectable (mean / max / prevalence) so rare features are not averaged away.")
+    else:
+        Tshow, Sshow = T, S
+        row_labels = [str(x) for x in feat_ids]
+        col_ids_show = list(col_ids)
+    fin = Tshow[np.isfinite(Tshow) & (Sshow == 0)]
+    vmin, vmax = (float(np.percentile(fin, 1)), float(np.percentile(fin, 99.5))) if fin.size else (0.0, 1.0)
+    if cmap == "rdbu":
+        m = max(abs(vmin), abs(vmax))
+        vmin, vmax = -m, m
+    # ---- annotation tracks
+    if annotations is None:
+        annotations = [a for a in [groupby] + [c for c in ("site", "cohort", "timepoint") if c != groupby]
+                       if a and a in obs.columns][:3]
+    col_tracks = []
+    if agg is None or agg["col_members"] is None:
+        for a in annotations:
+            if a in obs.columns:
+                col_tracks.append(encode_color(obs[a].reindex(col_ids), a))
+    row_tracks = []
+    if row_entity == "feature" and agg is None:
+        rank = data.taxonomy_ranks
+        ra = row_annotation
+        if ra == "auto":
+            ra = "family" if "family" in rank else (rank[-1] if rank else None)
+        if ra:
+            row_tracks.append(encode_color(data.taxonomy_labels(ra, feat_ids) if ra in rank
+                                           else data.features[ra].reindex(feat_ids), ra))
+    title = title or (f"{mod.name}: {'taxa at ' + feature_rank if feature_rank else 'viral features'} × samples")
+    spec = {
+        "view": "heatmap", "title": title, "height": height,
+        "data": {"modality": mod.name, "layer": layer, "rank": feature_rank},
+        "encoding": {"x": "sample_id", "y": row_entity, "color": value_label, "groupby": groupby},
+        "color_scale": cmap,
+        "call": {"function": "vm.pl.heatmap", "kwargs": kw},
+        "provenance": provenance_rows(
+            input_modality=mod.name, layer=layer_description(data, mod.name, layer), display_transform=value_label,
+            rows=f"{n_rows_full:,} {row_entity}s" + (f" (top {top_features} by mean)" if top_features else ""),
+            samples=f"{n_cols_full:,}", missing_data=missing_summary(S),
+            ordering=("grouped by " + groupby + ", " if groupby else "") + ("clustered (average linkage)" if cluster_samples else "input order")),
+        "notes": notes,
+    }
+    payload = {
+        "rows": row_labels, "row_entity": row_entity, "row_members": row_members,
+        "cols": col_ids_show, "col_ids": list(col_ids), "values": Tshow.astype(np.float32), "states": Sshow,
+        "vmin": vmin, "vmax": vmax, "cmap": cmap, "value_label": value_label, "agg": agg,
+        "col_tracks": col_tracks, "row_tracks": row_tracks, "groups": groups, "state_legend": state_legend(),
+    }
+    return Figure(spec, payload)
+
+
+# =================================================================== embedding
+def embedding(data: MosaicData, *, basis: str = "pcoa", color: str | None = None, components=(1, 2),
+              hover=None, cmap: str = "viridis", point_size: float | None = None, title: str | None = None,
+              height: int = 480) -> Figure:
+    """Samples in a precomputed embedding (PCoA, PCA, UMAP, NMDS, or any imported table)."""
+    kw = clean_kwargs(locals())
+    if basis not in data.embeddings:
+        if basis == "pcoa":
+            tl.pcoa(data)
+        else:
+            raise KeyError(f"no embedding {basis!r}; available: {list(data.embeddings)}. "
+                           f"Compute one with vm.tl.pcoa / vm.tl.pca / vm.tl.umap or add data.embeddings[name].")
+    emb = data.embeddings[basis]
+    cx, cy = emb.columns[components[0] - 1], emb.columns[components[1] - 1]
+    ids = emb.index
+    obs = data.obs_table()
+    meta = data.uns.get("embeddings", {}).get(basis, {})
+    ve = meta.get("variance_explained")
+
+    def lab(c, k):
+        return f"{c} ({ve[k - 1]:.1%})" if ve and k - 1 < len(ve) else c
+
+    col = None
+    if color:
+        col = encode_color(data.get_sample_values(color).reindex(ids), color, cmap)
+    hv = list(hover) if hover is not None else default_hover(obs, [color] if color and color in obs.columns else [])
+    spec = {
+        "view": "embedding", "title": title or f"{basis.upper()} of samples" + (f" · {color}" if color else ""),
+        "height": height, "data": {"basis": basis},
+        "encoding": {"x": cx, "y": cy, "color": color},
+        "color_scale": cmap,
+        "call": {"function": "vm.pl.embedding", "kwargs": kw},
+        "provenance": provenance_rows(embedding=basis, method=meta.get("method"), distance=meta.get("distance"),
+                                      layer=meta.get("layer"), samples=f"{len(ids):,}",
+                                      variance_explained=", ".join(f"{x:.1%}" for x in ve[:3]) if ve else None),
+        "notes": ([f"Negative-eigenvalue fraction {meta['negative_eigenvalue_fraction']:.1%} (non-Euclidean distance)."]
+                  if meta.get("negative_eigenvalue_fraction", 0) > 0.05 else []),
+    }
+    payload = {"entity": "sample", "ids": list(ids), "x": emb[cx].to_numpy(np.float32), "y": emb[cy].to_numpy(np.float32),
+               "xlabel": lab(cx, components[0]), "ylabel": lab(cy, components[1]), "color": col,
+               "hover": hover_fields(obs, ids, hv), "size": point_size, "equal_aspect": meta.get("method") == "pcoa"}
+    return Figure(spec, payload)
+
+
+def scatter(data: MosaicData, *, x: str, y: str, color: str | None = None, xlog: bool = False, ylog: bool = False,
+            hover=None, cmap: str = "viridis", title: str | None = None, height: int = 420) -> Figure:
+    """Sample-level scatter of any two resolvable values (metadata columns, diversity,
+    embedding axes ``"pcoa:1"`` or features of any modality ``"proteomics:PROT001"``)."""
+    kw = clean_kwargs(locals())
+    obs = data.obs_table()
+    xs = pd.to_numeric(data.get_sample_values(x), errors="coerce")
+    ys = pd.to_numeric(data.get_sample_values(y), errors="coerce")
+    ok = xs.notna() & ys.notna()
+    ids = xs.index[ok]
+    col = encode_color(data.get_sample_values(color).reindex(ids), color, cmap) if color else None
+    hv = list(hover) if hover is not None else default_hover(obs, [color] if color in obs.columns else [])
+    spec = {"view": "embedding", "title": title or f"{y} vs {x}", "height": height,
+            "data": {}, "encoding": {"x": x, "y": y, "color": color},
+            "call": {"function": "vm.pl.scatter", "kwargs": kw},
+            "provenance": provenance_rows(x=x, y=y, samples=f"{len(ids):,} with both values",
+                                          excluded=f"{int((~ok).sum()):,} samples lacking x or y"),
+            "notes": []}
+    payload = {"entity": "sample", "ids": list(ids), "x": xs[ok].to_numpy(np.float32), "y": ys[ok].to_numpy(np.float32),
+               "xlabel": x, "ylabel": y, "xlog": xlog, "ylog": ylog, "color": col, "hover": hover_fields(obs, ids, hv)}
+    return Figure(spec, payload)
+
+
+# ================================================================= composition
+def composition(data: MosaicData, *, modality: str | None = None, layer: str = "raw", rank: str = "family",
+                groupby: str | None = None, top_n: int = 10, relative: bool = True, sort_by: str | None = None,
+                title: str | None = None, height: int = 420) -> Figure:
+    """Taxonomic composition per sample (or per group, with the live selection shown
+    as an extra bar). Unclassified taxa are never folded into "Other"."""
+    kw = clean_kwargs(locals())
+    mod = data.modality(modality)
+    if not data.taxonomy_ranks:
+        raise ValueError("composition needs taxonomy: data.add_taxonomy(...) or taxonomy columns in features")
+    if rank not in data.taxonomy_ranks:
+        raise KeyError(f"rank {rank!r} unavailable; choose from {data.taxonomy_ranks}")
+    A = data.aggregate(rank, mod.name, layer)        # samples × taxa, NaN = not assayed/all missing
+    tot = A.sum(axis=1, min_count=1)
+    F = A.div(tot.where(tot > 0), axis=0) if relative else A
+    mean = F.mean(axis=0, skipna=True).sort_values(ascending=False)
+    classified = [t for t in mean.index if not str(t).startswith("Unclassified")]
+    top = classified[:top_n]
+    uncl = [t for t in mean.index if str(t).startswith("Unclassified")]
+    shown_uncl = uncl[:3]
+    rest = [t for t in mean.index if t not in top and t not in shown_uncl]
+    rest_uncl = [t for t in rest if str(t).startswith("Unclassified")]
+    rest_cls = [t for t in rest if t not in rest_uncl]
+    cols = {t: F[t] for t in top}
+    for t in shown_uncl:
+        cols[t] = F[t]
+    if rest_uncl:
+        cols["Unclassified (other)"] = F[rest_uncl].sum(axis=1, min_count=1)
+    if rest_cls:
+        cols["Other"] = F[rest_cls].sum(axis=1, min_count=1)
+    C = pd.DataFrame(cols)
+    obs = data.obs_table()
+    order = C.index
+    if sort_by:
+        if sort_by in C.columns:
+            order = C[sort_by].sort_values(ascending=False).index
+        elif sort_by in obs.columns:
+            order = obs[sort_by].sort_values(kind="stable").index
+    elif groupby is None and top:
+        order = C[top[0]].sort_values(ascending=False, na_position="last").index
+    C = C.loc[order]
+    groups = obs[groupby].reindex(C.index).astype(object).where(obs[groupby].reindex(C.index).notna(), "NA").astype(str).tolist() if groupby else None
+    assayed = ~C.isna().all(axis=1)
+    taxa = list(C.columns)
+    spec = {
+        "view": "composition", "title": title or f"Composition at {rank} ({mod.name})", "height": height,
+        "data": {"modality": mod.name, "layer": layer, "rank": rank},
+        "encoding": {"x": groupby or "sample_id", "y": "relative abundance" if relative else layer, "color": rank,
+                     "groupby": groupby},
+        "call": {"function": "vm.pl.composition", "kwargs": kw},
+        "provenance": provenance_rows(input_modality=mod.name, layer=layer_description(data, mod.name, layer),
+                                      rank=rank, aggregation="sum of observed features per taxon",
+                                      taxa_shown=f"top {len(top)} classified + unclassified kept separate",
+                                      samples=f"{int(assayed.sum()):,} assayed of {len(C):,}"),
+        "notes": [],
+    }
+    payload = {"samples": list(C.index), "groups": groups, "taxa": taxa, "colors": category_colors(taxa),
+               "matrix": C.to_numpy(np.float32), "relative": relative,
+               "mode": "group" if groupby else "sample", "assayed": assayed.to_numpy()}
+    return Figure(spec, payload)
+
+
+# =================================================================== diversity
+def diversity(data: MosaicData, *, metric: str = "shannon", groupby: str | None = None,
+              modality: str | None = None, kind: str = "box", hover=None, title: str | None = None,
+              height: int = 400) -> Figure:
+    """Alpha-diversity distribution per group (box + points; ``kind='violin'`` for static export)."""
+    kw = clean_kwargs(locals())
+    obs = data.obs_table()
+    pre = "" if (modality is None or modality == data.default_modality) else f"{modality}_"
+    col = f"{pre}{metric}"
+    if col not in obs.columns:
+        tl.alpha_diversity(data, modality=modality, metrics=[metric])
+        obs = data.obs_table()
+    vals = obs[col]
+    ids = vals.index[vals.notna()]
+    g = (obs.loc[ids, groupby].astype(object).where(obs.loc[ids, groupby].notna(), "NA").astype(str)
+         if groupby else pd.Series("all", index=ids))
+    cats = sorted(g.unique(), key=lambda x: (str(x)))
+    test = None
+    if groupby and len(cats) > 1:
+        from ..stats import compare_groups
+
+        try:
+            test = compare_groups(data, col, groupby)
+        except ValueError:
+            test = None
+    hv = list(hover) if hover is not None else default_hover(obs)
+    spec = {
+        "view": "diversity", "title": title or f"{metric.capitalize()} diversity" + (f" by {groupby}" if groupby else ""),
+        "height": height, "data": {"modality": modality or data.default_modality, "metric": col},
+        "encoding": {"x": groupby, "y": col, "groupby": groupby},
+        "call": {"function": "vm.pl.diversity", "kwargs": kw},
+        "provenance": provenance_rows(metric=col, computed_on="observed cells only (non-observed excluded)",
+                                      samples=f"{len(ids):,}",
+                                      test=(f"{test['test']} p = {test['pvalue']:.3g}" if test else None)),
+        "notes": [],
+    }
+    payload = {"entity": "sample", "ids": list(ids), "values": vals.loc[ids].to_numpy(np.float32),
+               "groups": g.tolist(), "categories": cats, "colors": category_colors(cats), "ylabel": col,
+               "kind": kind, "hover": hover_fields(obs, ids, hv), "test": test}
+    return Figure(spec, payload)
+
+
+# ================================================================== prevalence
+def prevalence(data: MosaicData, *, modality: str | None = None, layer: str = "raw", color: str | None = "auto",
+               group: str | None = None, groupby: str | None = None, title: str | None = None,
+               height: int = 440) -> Figure:
+    """Prevalence (detected / observed assays) vs. mean abundance when detected, per feature.
+    Distinguishes core (high prevalence) from rare populations."""
+    kw = clean_kwargs(locals())
+    mod = data.modality(modality)
+    P = tl.prevalence(data, modality=mod.name, layer=layer, groupby=groupby)
+    P = P[P["group"] == (group or ("all" if not groupby else P["group"].iloc[0]))]
+    P = P[P["n_detected"] > 0].set_index("feature_id")
+    ids = P.index
+    if color == "auto":
+        color = "family" if "family" in data.taxonomy_ranks else None
+    col = None
+    if color:
+        s = data.taxonomy_labels(color, ids) if color in data.taxonomy_ranks else data.features[color].reindex(ids)
+        if color in data.taxonomy_ranks:
+            top = s.value_counts().index[:12]
+            s = s.where(s.isin(top) | s.str.startswith("Unclassified"), "Other")
+        col = encode_color(s, color)
+    feats = data.features.reindex(ids)
+    hover = {"n detected / observed": [f"{int(a)}/{int(b)}" for a, b in zip(P["n_detected"], P["n_observed"])],
+             "95% CI": [f"{a:.2f}–{b:.2f}" for a, b in zip(P["ci_low"], P["ci_high"])]}
+    for c in ("family", "genus", "host_prediction", "sequence_length", "completeness"):
+        if c in feats.columns:
+            hover[c] = [None if pd.isna(x) else (round(x, 2) if isinstance(x, float) else str(x)) for x in feats[c]]
+    spec = {
+        "view": "prevalence", "title": title or f"Prevalence vs. abundance ({mod.name})", "height": height,
+        "data": {"modality": mod.name, "layer": layer},
+        "encoding": {"x": "prevalence", "y": "mean_abundance_detected", "color": color},
+        "call": {"function": "vm.pl.prevalence", "kwargs": kw},
+        "provenance": provenance_rows(input_modality=mod.name, layer=layer_description(data, mod.name, layer),
+                                      prevalence="detected / observed assays (Wilson 95% CI)",
+                                      features=f"{len(ids):,} detected at least once",
+                                      group=group or ("all samples" if not groupby else None)),
+        "notes": ["Missing, below-detection and not-assayed cells are excluded from the denominator, not counted as absences."],
+    }
+    payload = {"entity": "feature", "ids": list(ids), "x": P["prevalence"].to_numpy(np.float32),
+               "y": P["mean_abundance_detected"].to_numpy(np.float32), "xlabel": "Prevalence",
+               "ylabel": f"Mean {layer} when detected", "ylog": True, "color": col, "hover": hover}
+    return Figure(spec, payload)
+
+
+# ============================================================== rank abundance
+def rank_abundance(data: MosaicData, *, modality: str | None = None, groupby: str | None = None,
+                   title: str | None = None, height: int = 400) -> Figure:
+    """Mean relative abundance by rank (dominant vs. rare populations), per group."""
+    kw = clean_kwargs(locals())
+    mod = data.modality(modality)
+    A = data.aggregate(None, mod.name, "raw")
+    F = A.div(A.sum(axis=1, min_count=1).where(lambda s: s > 0), axis=0)
+    obs = data.obs_table()
+    g = obs[groupby].reindex(F.index).astype(str) if groupby else pd.Series("all", index=F.index)
+    series = []
+    cats = sorted(g.unique())
+    for c in cats:
+        m = F[g == c].mean(axis=0, skipna=True).sort_values(ascending=False)
+        m = m[m > 0]
+        series.append({"name": c, "y": m.to_numpy(np.float32), "ids": list(m.index)})
+    spec = {"view": "rank_abundance", "title": title or "Rank–abundance", "height": height,
+            "data": {"modality": mod.name, "layer": "raw"}, "encoding": {"x": "rank", "y": "mean relative abundance",
+                                                                         "groupby": groupby},
+            "call": {"function": "vm.pl.rank_abundance", "kwargs": kw},
+            "provenance": provenance_rows(input_modality=mod.name, normalisation="per-sample relative abundance of observed cells"),
+            "notes": []}
+    payload = {"entity": "feature", "series": series, "colors": category_colors(cats), "xlabel": "Rank",
+               "ylabel": "Mean relative abundance", "ylog": True, "xlog": True}
+    return Figure(spec, payload)
+
+
+# ========================================================= modality comparison
+def modality_comparison(data: MosaicData, *, x: str, y: str, x_layer: str | None = None, y_layer: str | None = None,
+                        color: str | None = "auto", max_points: int = 60000, random_state: int = 0,
+                        title: str | None = None, height: int = 460) -> Figure:
+    """Paired values of the same features in two modalities (e.g. viral DNA vs RNA),
+    one point per sample × feature observed in both with a positive value in either."""
+    kw = clean_kwargs(locals())
+    mx, my = data.modality(x), data.modality(y)
+    x_layer = x_layer or _default_layer(mx)
+    y_layer = y_layer or _default_layer(my)
+    common = mx.var_names.intersection(my.var_names)
+    if not len(common):
+        raise ValueError(f"modalities {x!r} and {y!r} share no features")
+    sids = data.samples.index
+    xv, xs = mx.subset(var=common).to_samples(sids, x_layer)
+    yv, ys = my.subset(var=common).to_samples(sids, y_layer)
+    both = (xs == 0) & (ys == 0) & ((np.nan_to_num(xv) > 0) | (np.nan_to_num(yv) > 0))
+    si, fi = np.nonzero(both)
+    n_all = len(si)
+    notes = []
+    if n_all > max_points:
+        rng = np.random.default_rng(random_state)
+        k = rng.choice(n_all, max_points, replace=False)
+        si, fi = si[k], fi[k]
+        notes.append(f"Random subsample of {max_points:,} of {n_all:,} pairs (random_state={random_state}).")
+    notes.append("Axes compare measurements; an RNA/DNA ratio is not by itself a measure of viral activity — "
+                 "library preparation, normalisation and detection sensitivity differ between modalities.")
+    fids = common[fi]
+    if color == "auto":
+        color = "family" if "family" in data.taxonomy_ranks else None
+    col = None
+    if color:
+        s = data.taxonomy_labels(color, fids) if color in data.taxonomy_ranks else data.features[color].reindex(fids)
+        s = pd.Series(np.asarray(s), index=range(len(fids)))
+        if color in data.taxonomy_ranks:
+            top = s.value_counts().index[:12]
+            s = s.where(s.isin(top) | s.str.startswith("Unclassified"), "Other")
+        col = encode_color(s, color)
+    hover = {"sample": list(sids[si]), "feature": list(fids)}
+    spec = {"view": "modality_comparison", "title": title or f"{x} vs {y}", "height": height,
+            "data": {"x_modality": x, "y_modality": y, "x_layer": x_layer, "y_layer": y_layer},
+            "encoding": {"x": f"{x}:{x_layer}", "y": f"{y}:{y_layer}", "color": color},
+            "call": {"function": "vm.pl.modality_comparison", "kwargs": kw},
+            "provenance": provenance_rows(x=f"{x} ({layer_description(data, x, x_layer)})",
+                                          y=f"{y} ({layer_description(data, y, y_layer)})",
+                                          matched_on="sample_id", shared_features=f"{len(common):,}",
+                                          pairs=f"{n_all:,} observed in both"),
+            "notes": notes}
+    payload = {"entity": "pair", "ids": [f"{a}|{b}" for a, b in zip(sids[si], fids)],
+               "sample_ids": list(sids[si]), "feature_ids": list(fids),
+               "x": xv[si, fi].astype(np.float32), "y": yv[si, fi].astype(np.float32),
+               "xlabel": f"{x} ({x_layer})", "ylabel": f"{y} ({y_layer})", "xlog": True, "ylog": True,
+               "color": col, "hover": hover}
+    return Figure(spec, payload)
+
+
+# ================================================================ associations
+def associations(data_or_results, *, key: str | None = None, min_effect_size: float = 0.0,
+                 max_qvalue: float = 0.05, title: str | None = None, height: int = 440) -> Figure:
+    """Volcano view of association results: effect size vs. −log10 q, with n and CIs on hover."""
+    if isinstance(data_or_results, pd.DataFrame):
+        df, data = data_or_results, None
+    else:
+        data = data_or_results
+        key = key or next(iter(data.associations), None)
+        if key is None:
+            raise ValueError("no association results; run vm.stats.association first")
+        df = data.associations[key]
+    kw = {"key": key, "min_effect_size": min_effect_size, "max_qvalue": max_qvalue}
+    q = df["qvalue"].clip(lower=1e-300)
+    sig = (df["qvalue"] <= max_qvalue) & (df["r"].abs() >= min_effect_size)
+    lab = np.where(sig, np.where(df["r"] > 0, "positive", "negative"), "not significant")
+    col = {"type": "categorical", "name": "significance", "categories": ["negative", "not significant", "positive"],
+           "colors": ["#0072B2", "#BDBDBD", "#D55E00"],
+           "codes": pd.Categorical(lab, categories=["negative", "not significant", "positive"]).codes.astype(np.int32),
+           "missing_color": "#EEEEEE"}
+    hover = {"x feature": df["x_feature"].astype(str).tolist(), "y feature": df["y_feature"].astype(str).tolist(),
+             "n": df["n"].astype(int).tolist(),
+             "95% CI": [f"{a:.2f} to {b:.2f}" for a, b in zip(df["ci_low"], df["ci_high"])],
+             "q": [f"{x:.2g}" for x in df["qvalue"]]}
+    method = df["method"].iloc[0] if len(df) else "?"
+    spec = {"view": "associations", "title": title or f"Associations ({method})", "height": height,
+            "data": {"key": key}, "encoding": {"x": "r", "y": "-log10(q)", "color": "significance"},
+            "call": {"function": "vm.pl.associations", "kwargs": kw},
+            "provenance": provenance_rows(
+                modalities=f"{df['x_modality'].iloc[0]} × {df['y_modality'].iloc[0]}" if len(df) else None,
+                method=method, multiple_testing=df["adjust"].iloc[0] if len(df) else None, tests=f"{len(df):,}",
+                significant=f"{int(sig.sum()):,} at q ≤ {max_qvalue}" + (f", |r| ≥ {min_effect_size}" if min_effect_size else ""),
+                missing_data="pairwise-complete observations"),
+            "notes": ["Associations are correlational; compositional effects, repeated measures and confounders are not modelled here."]}
+    payload = {"entity": "feature", "ids": df["x_feature"].astype(str).tolist(), "x": df["r"].to_numpy(np.float32),
+               "y": (-np.log10(q)).to_numpy(np.float32), "xlabel": f"Effect size ({method} r)", "ylabel": "−log10 q",
+               "color": col, "hover": hover, "hline": float(-np.log10(max_qvalue))}
+    return Figure(spec, payload)

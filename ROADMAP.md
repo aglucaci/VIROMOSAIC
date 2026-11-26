@@ -1,0 +1,34 @@
+# Roadmap
+
+Estimates are illustrative, not commitments.
+
+## v0.1 — core library (this release, pre-alpha)
+- [x] `MosaicData` with per-cell observation states, assay→sample mapping, provenance
+- [x] Viral DNA / RNA as separate modalities; arbitrary external modalities and metadata
+- [x] Preprocessing (filter, normalise into derived layers), diversity, PCoA/PCA/UMAP, prevalence
+- [x] Associations with effect sizes, CIs, n and FDR; PERMANOVA; group tests
+- [x] Shared figure spec (JSON Schema) → interactive HTML and PNG/SVG/PDF from one payload
+- [x] Heatmap, embedding, composition, diversity, prevalence, rank–abundance, modality comparison, associations
+- [x] Coordinated selection, search, undo/redo, export of selections and equivalent Python
+- [x] Multiscale block aggregation retaining max/prevalence/missingness
+- [x] Interactive HTML reports, `.vmz` workspaces, CLI, plugin registry
+
+## v0.2 — interactive exploration
+- [ ] anywidget notebook explorer with two-way selection sync (`viewer.selection.samples`)
+- [ ] In-browser filtering (metadata queries) emitting `data.query_samples(...)` code
+- [ ] Named, persisted selections and bookmarks inside the explorer
+- [ ] UpSet, accumulation and rarefaction curves; beta-diversity matrix view
+
+## v0.3 — scale and multimodal
+- [ ] TypeScript/Vite monorepo (`packages/core`, `charts`, `explorer`) and `@viromosaic/*` JS SDK
+- [ ] WebGL (deck.gl / luma.gl) scatter and tiled heatmap layers; Arrow IPC transport
+- [ ] Sparse/chunked computation paths for 10⁴ × 10⁵ matrices; FastAPI tile server
+- [ ] H5AD/H5MU/Zarr import; adapters for geNomad, CheckV, vConTACT, CoverM, Kraken2/Bracken
+
+## v0.4 — genomic and evolutionary
+- [ ] Phylogeny view (rectangular/circular/unrooted; clade selection linked to abundance)
+- [ ] Genome tracks (annotations, coverage, variants, selection), MSA view, HyPhy result import
+- [ ] Spatial (GeoJSON / custom SVG anatomy) and longitudinal views with explicit missing visits
+
+## v1.0
+- [ ] Stable APIs, documentation site, benchmark suite (rendering, memory, aggregation error)
