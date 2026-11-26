@@ -118,3 +118,53 @@ def synthetic(n_participants: int = 40, visits: int = 3, n_features: int = 600, 
     data.provenance.record("datasets.synthetic", dict(n_participants=n_participants, visits=visits,
                                                       n_features=n_features, sites=list(sites), seed=seed))
     return data
+
+
+def synthetic_large(n_samples: int = 10_000, n_features: int = 100_000, density: float = 0.005,
+                    n_groups: int = 4, missing_rate: float = 1e-4, seed: int = 0) -> MosaicData:
+    """Large sparse synthetic virome built directly in sparse form (never dense), for
+    scalability benchmarks. Group-specific features give recoverable structure."""
+    import scipy.sparse as sp
+
+    from .data.modality import Modality
+
+    rng = np.random.default_rng(seed)
+    nnz = int(n_samples * n_features * density)
+    groups = rng.integers(0, n_groups, n_samples)
+    # feature popularity follows a heavy tail; each group prefers a quarter of features
+    pop = rng.pareto(1.2, n_features) + 0.05
+    pref = rng.integers(0, n_groups, n_features)
+    rows = rng.integers(0, n_samples, nnz)
+    base = pop / pop.sum()
+    cols = rng.choice(n_features, nnz, p=base)
+    boost = pref[cols] == groups[rows]
+    keep = boost | (rng.random(nnz) < 0.35)
+    rows, cols = rows[keep], cols[keep]
+    vals = rng.negative_binomial(2, 0.05, rows.size).astype(np.float64) + 1
+    X = sp.csr_matrix((vals, (rows, cols)), shape=(n_samples, n_features))
+    X.sum_duplicates()
+    n_miss = int(n_samples * n_features * missing_rate)
+    mr, mc = rng.integers(0, n_samples, n_miss), rng.integers(0, n_features, n_miss)
+    S = sp.csr_matrix((np.ones(n_miss, np.int8), (mr, mc)), shape=X.shape, dtype=np.int8)
+    S.data[:] = 1
+    S.sum_duplicates()
+    S.data[:] = 1
+    X = X - X.multiply(S != 0)
+    X.eliminate_zeros()
+    sids = [f"S{i:06d}" for i in range(n_samples)]
+    fids = [f"vOTU_{j:07d}" for j in range(n_features)]
+    fam_names = [f for f in (f[2] for f in _FAMILIES) if f]
+    fam = rng.choice(fam_names + [None], n_features)
+    data = MosaicData()
+    data.samples = pd.DataFrame({"group": [f"G{g}" for g in groups],
+                                 "sequencing_depth": np.asarray(X.sum(axis=1)).ravel().astype(int)},
+                                index=pd.Index(sids, name="sample_id"))
+    data.features = pd.DataFrame({"class": np.where(pd.isna(fam), None, "Caudoviricetes"), "family": fam,
+                                  "sequence_length": rng.integers(3000, 150000, n_features)},
+                                 index=pd.Index(fids, name="feature_id"))
+    data.modalities["viral_dna"] = Modality("viral_dna", X, sids, fids, states=S)
+    data.default_modality = "viral_dna"
+    data.uns["synthetic"] = True
+    data.provenance.record("datasets.synthetic_large", dict(n_samples=n_samples, n_features=n_features,
+                                                            density=density, seed=seed), nnz=int(X.nnz))
+    return data

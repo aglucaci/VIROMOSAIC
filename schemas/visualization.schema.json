@@ -9,7 +9,7 @@
     "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$" },
     "view": {
       "type": "string",
-      "description": "Built-in renderers: heatmap, embedding, composition, diversity, prevalence, rank_abundance, modality_comparison, associations, lines, upset. Plugins may register more."
+      "description": "Built-in renderers: heatmap, embedding, composition, diversity, prevalence, rank_abundance, modality_comparison, associations, lines, upset, heatmap_tiles. Plugins may register more."
     },
     "title": { "type": "string" },
     "data": {
@@ -33,6 +33,10 @@
       "additionalProperties": true
     },
     "color_scale": { "type": "string" },
+    "renderer": {
+      "enum": ["canvas", "webgl"],
+      "description": "webgl uses the deck.gl bundle when present and falls back to canvas otherwise"
+    },
     "interactions": {
       "type": "object",
       "properties": {

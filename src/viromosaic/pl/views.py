@@ -41,7 +41,8 @@ def heatmap(data: MosaicData, *, modality: str | None = None, layer: str | None 
             feature_rank: str | None = None, top_features: int | None = None, features=None, samples=None,
             cluster_samples: bool = True, cluster_features: bool = True, annotations=None,
             row_annotation: str | None = "auto", transform: str | None = None, cmap: str | None = None,
-            max_rows: int = 800, max_cols: int = 3000, title: str | None = None, height: int = 520) -> Figure:
+            max_rows: int = 800, max_cols: int = 3000, dense_limit: float = 2e7, title: str | None = None,
+            height: int = 520) -> Figure:
     """Features (or taxa at ``feature_rank``) × samples heatmap.
 
     Non-observed cells keep their state (NA / below detection / not assayed) and are
@@ -54,28 +55,44 @@ def heatmap(data: MosaicData, *, modality: str | None = None, layer: str | None 
     layer = layer or _default_layer(mod)
     sids = data.samples.index if samples is None else pd.Index([str(s) for s in samples])
     obs = data.obs_table().reindex(sids)
-    v, st = mod.to_samples(sids, layer)              # samples × features
-    raw_v, _ = mod.to_samples(sids, "raw")
+    A = mod.aligned(sids, layer)
+    Araw = mod.aligned(sids, "raw") if layer != "raw" else A
     feat_ids = mod.var_names
     if features is not None:
         keep = feat_ids.get_indexer(pd.Index([str(f) for f in features]))
         keep = keep[keep >= 0]
-        v, st, raw_v, feat_ids = v[:, keep], st[:, keep], raw_v[:, keep], feat_ids[keep]
+        A, Araw, feat_ids = A.columns(keep), Araw.columns(keep), feat_ids[keep]
+    if transform is None:
+        transform = "none" if (layer in ("clr",) or mod.measurement.startswith("log")) else (
+            "log10" if layer in ("relative_abundance", "cpm", "tpm") else "log1p")
     row_entity, row_members = "feature", None
     if feature_rank:
+        import scipy.sparse as _sp
+
         labels = data.taxonomy_labels(feature_rank, feat_ids)
         codes, taxa = pd.factorize(labels.to_numpy())
-        G = np.zeros((len(feat_ids), len(taxa)))
-        G[np.arange(len(codes)), codes] = 1
-        o = st == 0
-        nobs = o.astype(float) @ G
-        v = np.where(nobs > 0, np.where(o, v, 0) @ G, np.nan)
-        raw_v = np.where(nobs > 0, np.where(o, raw_v, 0) @ G, np.nan)
-        st = np.where(nobs > 0, 0, np.where((st == ObsState.NOT_ASSAYED).all(axis=1, keepdims=True),
-                                            ObsState.NOT_ASSAYED, ObsState.MISSING)).astype(np.uint8)
+        G = _sp.csr_matrix((np.ones(len(codes)), (np.arange(len(codes)), codes)), shape=(len(codes), len(taxa)))
+        members = np.asarray(G.sum(axis=0)).ravel()
+        nobs = np.where(A.assayed[:, None], members[None, :] - (A.nonobserved() @ G).toarray(), 0)
+        v = np.where(nobs > 0, (A.X @ G).toarray(), np.nan)
+        raw_v = np.where(nobs > 0, (Araw.X @ G).toarray(), np.nan)
+        st = np.where(nobs > 0, 0, np.where(A.assayed[:, None], ObsState.MISSING, ObsState.NOT_ASSAYED)).astype(np.uint8)
         row_members = [list(feat_ids[codes == i]) for i in range(len(taxa))]
         feat_ids = pd.Index(taxa)
         row_entity = "taxon"
+    else:
+        if top_features is not None and A.shape[1] > top_features:
+            nob = A.n_observed_per_feature()
+            score = np.divide(np.asarray(A.X.sum(axis=0)).ravel(), nob, out=np.full(A.shape[1], -np.inf),
+                              where=nob > 0)
+            top = np.argsort(-score, kind="stable")[:top_features]
+            A, Araw, feat_ids = A.columns(top), Araw.columns(top), feat_ids[top]
+        elif A.shape[0] * A.shape[1] > dense_limit:
+            return _heatmap_multiscale(data, mod, A, Araw, sids, obs, feat_ids, layer=layer, groupby=groupby,
+                                       annotations=annotations, transform=transform, cmap=cmap, max_rows=max_rows,
+                                       max_cols=max_cols, title=title, height=height, kw=kw)
+        v, st = A.to_dense()
+        raw_v, _ = Araw.to_dense()
     M = v.T                                           # rows × samples
     S = st.T
     R = raw_v.T
@@ -86,9 +103,6 @@ def heatmap(data: MosaicData, *, modality: str | None = None, layer: str | None 
         M, S, R, feat_ids = M[top], S[top], R[top], feat_ids[top]
         if row_members is not None:
             row_members = [row_members[i] for i in top]
-    if transform is None:
-        transform = "none" if (layer in ("clr",) or mod.measurement.startswith("log")) else (
-            "log10" if layer in ("relative_abundance", "cpm", "tpm") else "log1p")
     T, value_label = _transform(np.where(S == 0, M, np.nan), transform)
     cmap = cmap or ("rdbu" if transform in ("zscore",) or layer == "clr" else "viridis")
     notes = []
@@ -200,6 +214,111 @@ def heatmap(data: MosaicData, *, modality: str | None = None, layer: str | None 
         "vmin": vmin, "vmax": vmax, "cmap": cmap, "value_label": value_label, "agg": agg,
         "col_tracks": col_tracks, "row_tracks": row_tracks, "groups": groups, "state_legend": state_legend(),
     }
+    return Figure(spec, payload)
+
+
+def _heatmap_multiscale(data, mod, A, Araw, sids, obs, feat_ids, *, layer, groupby, annotations, transform, cmap,
+                        max_rows, max_cols, title, height, kw) -> Figure:
+    """Sparse level-of-detail heatmap: never densifies the full matrix. Rows are ordered by
+    taxonomy then mean abundance, columns by group; blocks keep mean/max/prevalence."""
+    if transform == "zscore":
+        raise ValueError("transform='zscore' is not available for the multiscale heatmap; use top_features")
+    n_s, n_f = A.shape
+    # orders
+    nob = A.n_observed_per_feature()
+    mean_raw = np.divide(np.asarray(A.X.sum(axis=0)).ravel(), nob, out=np.zeros(n_f), where=nob > 0)
+    rk = data.taxonomy_ranks
+    tax = data.taxonomy_labels(rk[-1], feat_ids).to_numpy() if rk else np.zeros(n_f)
+    row_order = np.lexsort((-mean_raw, tax))
+    groups = []
+    if groupby:
+        gv = obs[groupby].astype(str).where(obs[groupby].notna(), "NA").to_numpy()
+        col_order = np.concatenate([np.flatnonzero(gv == c) for c in sorted(pd.unique(gv))])
+        start = 0
+        for c in sorted(pd.unique(gv)):
+            k = int((gv == c).sum())
+            groups.append({"name": c, "start": start, "end": start + k})
+            start += k
+    else:
+        col_order = np.arange(n_s)
+    rb, cb = min(n_f, max_rows), min(n_s, max_cols)
+    rpos = np.empty(n_f, np.int64)
+    rpos[row_order] = np.arange(n_f)
+    cpos = np.empty(n_s, np.int64)
+    cpos[col_order] = np.arange(n_s)
+    feat_bin = np.minimum(rpos * rb // n_f, rb - 1)
+    samp_bin = np.minimum(cpos * cb // n_s, cb - 1)
+    value_label = {"log1p": "log(1 + x)", "none": "value"}.get(transform)
+    Xt = A.X.copy()
+    if transform == "log10":
+        pos = A.X.data[A.X.data > 0]
+        pc = float(pos.min()) / 2 if pos.size else 1e-6
+        tf = lambda x: np.log10(np.maximum(x, 0) + pc)
+        value_label = f"log10(x + {pc:.2g})"
+    elif transform == "log1p":
+        tf = lambda x: np.log1p(np.maximum(x, 0))
+    else:
+        tf = lambda x: x
+    t0 = float(tf(np.array([0.0]))[0])
+    Xt.data = tf(Xt.data) - t0
+    bt = tl.block_summary_sparse(Xt, A.S, samp_bin, feat_bin, cb, rb, row_valid=A.assayed)
+    br = tl.block_summary_sparse(Araw.X, A.S, samp_bin, feat_bin, cb, rb, row_valid=A.assayed)
+    mean_t = (bt["mean"] + t0).T
+    max_t = np.where(np.isfinite(br["max"]), tf(np.nan_to_num(br["max"])), np.nan).T
+    prev = br["prevalence"].T
+    n = bt["n"].T
+    missing = bt["missing"].T
+    assayed_per_bin = np.bincount(samp_bin, weights=A.assayed.astype(float), minlength=cb)
+    states = np.where(n > 0, 0, np.where(assayed_per_bin[None, :] > 0, ObsState.MISSING,
+                                         ObsState.NOT_ASSAYED)).astype(np.uint8)
+    fin = mean_t[np.isfinite(mean_t) & (states == 0)]
+    vmin, vmax = (float(np.percentile(fin, 1)), float(np.percentile(fin, 99.5))) if fin.size else (0.0, 1.0)
+    cmap = cmap or ("rdbu" if layer == "clr" else "viridis")
+    if cmap == "rdbu":
+        m = max(abs(vmin), abs(vmax))
+        vmin, vmax = -m, m
+    ordered_f = feat_ids[row_order]
+    bin_sizes_f = np.bincount(feat_bin, minlength=rb)
+    starts_f = np.concatenate([[0], np.cumsum(bin_sizes_f)[:-1]])
+    row_members = [list(ordered_f[a:a + k]) for a, k in zip(starts_f, bin_sizes_f)]
+    row_labels = [f"{m[0]} … (+{len(m) - 1})" if len(m) > 1 else m[0] for m in row_members]
+    ordered_s = sids[col_order]
+    bin_sizes_s = np.bincount(samp_bin, minlength=cb)
+    starts_s = np.concatenate([[0], np.cumsum(bin_sizes_s)[:-1]])
+    col_members = [list(ordered_s[a:a + k]) for a, k in zip(starts_s, bin_sizes_s)]
+    col_aggregated = cb != n_s
+    if col_aggregated:
+        groups = []
+    col_tracks = []
+    if annotations is None:
+        annotations = [a for a in [groupby] if a]
+    if not col_aggregated:
+        col_tracks = [encode_color(obs[a].reindex(ordered_s), a) for a in annotations if a in obs.columns]
+    notes = [f"Multiscale view of {n_f:,} features × {n_s:,} samples ({A.X.nnz:,} non-zero cells) computed sparsely; "
+             f"rows aggregated into {rb:,} blocks" + (f", columns into {cb:,}" if col_aggregated else "") +
+             ". Block statistic selectable (mean / max / prevalence) so rare features are not averaged away.",
+             "Rows ordered by taxonomy then mean abundance; columns by group (no clustering at this scale)."]
+    title = title or f"{mod.name}: all viral features × samples (multiscale)"
+    spec = {"view": "heatmap", "title": title, "height": height,
+            "data": {"modality": mod.name, "layer": layer, "rank": None},
+            "encoding": {"x": "sample_id", "y": "feature", "color": value_label, "groupby": groupby},
+            "color_scale": cmap, "call": {"function": "vm.pl.heatmap", "kwargs": kw},
+            "provenance": provenance_rows(input_modality=mod.name, layer=layer_description(data, mod.name, layer),
+                                          display_transform=value_label, rows=f"{n_f:,} features",
+                                          samples=f"{n_s:,}", aggregation="sparse block summary (n, mean, max, prevalence)",
+                                          missing_data=f"explicitly tracked: {A.S.nnz:,} non-observed cells, "
+                                                       f"{int((~A.assayed).sum()):,} samples not assayed"),
+            "notes": notes}
+    payload = {"rows": row_labels, "row_entity": "feature", "row_members": row_members,
+               "cols": [f"{m[0]} … (+{len(m) - 1})" if len(m) > 1 else m[0] for m in col_members] if col_aggregated
+               else list(ordered_s), "col_ids": list(ordered_s),
+               "values": mean_t.astype(np.float32), "states": states, "vmin": vmin, "vmax": vmax, "cmap": cmap,
+               "value_label": value_label,
+               "agg": {"mean": mean_t.astype(np.float32), "max": max_t.astype(np.float32),
+                       "prevalence": prev.astype(np.float32), "n": n.astype(np.float32),
+                       "missing": missing.astype(np.float32), "rows_full": n_f, "cols_full": n_s,
+                       "col_members": col_members if col_aggregated else None},
+               "col_tracks": col_tracks, "row_tracks": [], "groups": groups, "state_legend": state_legend()}
     return Figure(spec, payload)
 
 
@@ -424,16 +543,27 @@ def rank_abundance(data: MosaicData, *, modality: str | None = None, groupby: st
     """Mean relative abundance by rank (dominant vs. rare populations), per group."""
     kw = clean_kwargs(locals())
     mod = data.modality(modality)
-    A = data.aggregate(None, mod.name, "raw")
-    F = A.div(A.sum(axis=1, min_count=1).where(lambda s: s > 0), axis=0)
+    import scipy.sparse as _sp
+
+    A = mod.aligned(data.samples.index, "raw")
+    tot = np.asarray(A.X.sum(axis=1)).ravel()
+    F = (_sp.diags(np.divide(1.0, tot, out=np.zeros_like(tot), where=tot > 0)) @ A.X).tocsr()
+    valid = A.assayed & (tot > 0)
     obs = data.obs_table()
-    g = obs[groupby].reindex(F.index).astype(str) if groupby else pd.Series("all", index=F.index)
+    g = (obs[groupby].reindex(data.samples.index).astype(str) if groupby
+         else pd.Series("all", index=data.samples.index)).to_numpy()
     series = []
-    cats = sorted(g.unique())
+    cats = sorted(pd.unique(g))
     for c in cats:
-        m = F[g == c].mean(axis=0, skipna=True).sort_values(ascending=False)
-        m = m[m > 0]
-        series.append({"name": c, "y": m.to_numpy(np.float32), "ids": list(m.index)})
+        rows = np.flatnonzero((g == c) & valid)
+        if not len(rows):
+            continue
+        nobs = len(rows) - np.asarray(A.nonobserved(rows).sum(axis=0)).ravel()
+        m = np.divide(np.asarray(F[rows].sum(axis=0)).ravel(), nobs, out=np.zeros(F.shape[1]), where=nobs > 0)
+        order = np.argsort(-m, kind="stable")
+        order = order[m[order] > 0]
+        series.append({"name": c, "y": m[order].astype(np.float32), "ids": list(mod.var_names[order])})
+    cats = [s_["name"] for s_ in series]
     spec = {"view": "rank_abundance", "title": title or "Rank–abundance", "height": height,
             "data": {"modality": mod.name, "layer": "raw"}, "encoding": {"x": "rank", "y": "mean relative abundance",
                                                                          "groupby": groupby},
@@ -459,10 +589,15 @@ def modality_comparison(data: MosaicData, *, x: str, y: str, x_layer: str | None
     if not len(common):
         raise ValueError(f"modalities {x!r} and {y!r} share no features")
     sids = data.samples.index
-    xv, xs = mx.subset(var=common).to_samples(sids, x_layer)
-    yv, ys = my.subset(var=common).to_samples(sids, y_layer)
-    both = (xs == 0) & (ys == 0) & ((np.nan_to_num(xv) > 0) | (np.nan_to_num(yv) > 0))
-    si, fi = np.nonzero(both)
+    AX = mx.subset(var=common).aligned(sids, x_layer)
+    AY = my.subset(var=common).aligned(sids, y_layer)
+    # candidate cells: positive in either; keep those observed in both and assayed in both
+    P = ((AX.X > 0).astype(np.int8) + (AY.X > 0).astype(np.int8)).tocoo()
+    si, fi = P.row, P.col
+    ok = AX.assayed[si] & AY.assayed[si]
+    if AX.S.nnz or AY.S.nnz:
+        ok &= (np.asarray(AX.S[si, fi]).ravel() == 0) & (np.asarray(AY.S[si, fi]).ravel() == 0)
+    si, fi = si[ok], fi[ok]
     n_all = len(si)
     notes = []
     if n_all > max_points:
@@ -495,7 +630,8 @@ def modality_comparison(data: MosaicData, *, x: str, y: str, x_layer: str | None
             "notes": notes}
     payload = {"entity": "pair", "ids": [f"{a}|{b}" for a, b in zip(sids[si], fids)],
                "sample_ids": list(sids[si]), "feature_ids": list(fids),
-               "x": xv[si, fi].astype(np.float32), "y": yv[si, fi].astype(np.float32),
+               "x": np.asarray(AX.X[si, fi]).ravel().astype(np.float32),
+               "y": np.asarray(AY.X[si, fi]).ravel().astype(np.float32),
                "xlabel": f"{x} ({x_layer})", "ylabel": f"{y} ({y_layer})", "xlog": True, "ylog": True,
                "color": col, "hover": hover}
     return Figure(spec, payload)
@@ -689,3 +825,35 @@ def _order_from_distance(M: np.ndarray) -> np.ndarray:
 
     d = squareform(np.nan_to_num((M + M.T) / 2), checks=False)
     return leaves_list(linkage(d, "average"))
+
+
+# ============================================================ tiled heatmap
+def tiled_heatmap(data: MosaicData, *, modality: str | None = None, layer: str | None = None,
+                  groupby: str | None = None, transform: str | None = None, cmap: str = "viridis",
+                  endpoint: str = "/api/tiles/main", tile: int = 256, title: str | None = None,
+                  height: int = 560) -> Figure:
+    """Whole-matrix heatmap streamed as Arrow tiles from a multiscale pyramid (WebGL).
+
+    Needs a running server (``vm.serve(data)`` / ``viromosaic serve``); the browser only
+    fetches tiles in view, so this scales to 10⁴ samples × 10⁵ features and beyond.
+    """
+    from ..tiles import TilePyramid
+
+    kw = clean_kwargs(locals())
+    pyr = TilePyramid(data, modality=modality, layer=layer, groupby=groupby, transform=transform, tile=tile)
+    meta = pyr.meta()
+    spec = {"view": "heatmap_tiles", "title": title or f"{pyr.mod.name}: all {meta['rows']:,} features × "
+                                                        f"{meta['cols']:,} samples (tiled)",
+            "height": height, "renderer": "webgl",
+            "data": {"modality": pyr.mod.name, "layer": pyr.layer},
+            "encoding": {"x": "sample_id", "y": "feature", "color": meta["value_label"], "groupby": groupby},
+            "color_scale": cmap, "call": {"function": "vm.pl.tiled_heatmap", "kwargs": kw},
+            "provenance": provenance_rows(input_modality=pyr.mod.name, layer=layer_description(data, pyr.mod.name, pyr.layer),
+                                          display_transform=meta["value_label"],
+                                          pyramid=f"{meta['zmax'] + 1} levels of {tile}×{tile} tiles",
+                                          aggregation="sparse block summary (n, mean, max, prevalence, non-observed)",
+                                          non_zero_cells=f"{meta['nnz']:,}"),
+            "notes": ["Rows ordered by taxonomy then mean abundance; columns by group. Each display cell at a coarse "
+                      "level summarises a square block; switch the block statistic to max or prevalence to find rare signals."]}
+    payload = {"endpoint": endpoint, "meta": meta, "cmap": cmap, "_pyramid": pyr}
+    return Figure(spec, payload)

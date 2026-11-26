@@ -211,7 +211,8 @@ class MosaicData:
         tax = parse_taxonomy(table, key)
         feats = self.features.reindex(self.features.index.union(tax.index, sort=False))
         for c in tax.columns:
-            feats[c] = tax[c].reindex(feats.index)
+            new = tax[c].reindex(feats.index)
+            feats[c] = new.combine_first(feats[c]) if c in feats.columns else new
         feats.index.name = "feature_id"
         self.features = feats
         self.provenance.record("add_taxonomy", {"key": key}, input=_src_info(table), ranks=list(tax.columns))
@@ -345,20 +346,22 @@ class MosaicData:
 
     def aggregate(self, rank: str | None, modality: str | None = None, layer: str | None = None) -> pd.DataFrame:
         """Samples × taxa sums at ``rank`` (``None`` = features). NaN where a sample is
-        not assayed or every contributing cell is non-observed."""
+        not assayed or every contributing cell is non-observed. Sparse until the
+        (usually small) samples × taxa result."""
+        import scipy.sparse as sp
+
         mod = self.modality(modality)
-        v, st = mod.to_samples(self.samples.index, layer)
-        obs = st == 0
-        vals = np.where(obs, v, 0.0)
+        A = mod.aligned(self.samples.index, layer)
         if rank is None:
-            df = pd.DataFrame(np.where(obs, v, np.nan), index=self.samples.index, columns=mod.var_names)
-            return df
+            v, _ = A.to_dense()
+            return pd.DataFrame(v, index=self.samples.index, columns=mod.var_names)
         labels = self.taxonomy_labels(rank, mod.var_names)
         codes, uniques = pd.factorize(labels.values)
-        G = np.zeros((len(mod.var_names), len(uniques)))
-        G[np.arange(len(codes)), codes] = 1.0
-        summed = vals @ G
-        nobs = obs.astype(float) @ G
+        G = sp.csr_matrix((np.ones(len(codes)), (np.arange(len(codes)), codes)), shape=(len(codes), len(uniques)))
+        summed = (A.X @ G).toarray()
+        members = np.asarray(G.sum(axis=0)).ravel()
+        nonobs = (A.nonobserved() @ G).toarray()
+        nobs = np.where(A.assayed[:, None], members[None, :] - nonobs, 0)
         summed[nobs == 0] = np.nan
         return pd.DataFrame(summed, index=self.samples.index, columns=pd.Index(uniques, name=rank))
 

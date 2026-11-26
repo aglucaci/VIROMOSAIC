@@ -6,7 +6,7 @@ VIROMOSAIC takes the output of any viral discovery pipeline (an abundance matrix
 metadata you have), attaches arbitrary extra data layers, and produces linked, interactive
 views and publication figures. It does not depend on any particular upstream pipeline.
 
-> Status: **0.2.0.dev0, pre-alpha.** The Python core, data model, analyses, static export,
+> Status: **0.3.0.dev0, pre-alpha.** The Python core, data model, analyses, static export,
 > linked HTML explorer, reports and CLI work and are tested. Several parts of the design are
 > not built yet; see [ROADMAP.md](ROADMAP.md).
 
@@ -16,6 +16,8 @@ views and publication figures. It does not depend on any particular upstream pip
 pip install -e ".[dev]"          # core: numpy, scipy, pandas, matplotlib
 pip install -e ".[parquet,umap]" # optional: Parquet tables in workspaces, UMAP
 pip install -e ".[notebook]"     # optional: Jupyter widget (anywidget)
+pip install -e ".[server]"       # optional: FastAPI tile server + Arrow transport
+pip install -e ".[anndata]"      # optional: H5AD / H5MU / Zarr
 ```
 
 No Node.js, no network access and no cloud service are needed. The interactive renderer is a
@@ -64,6 +66,57 @@ data.write("study.vmz")
 Try it without data: `viromosaic demo -o demo.vmz && viromosaic explore demo.vmz`
 (`vm.datasets.synthetic()` produces clearly labelled synthetic data with planted structure).
 
+## Pipeline outputs and interchange formats
+
+```python
+data = vm.io.read_coverm("coverm_contig.tsv", method="Read Count", min_covered_fraction=0.7)
+vm.io.read_genomad("sample_virus_summary.tsv", data)     # lengths, topology, provirus, taxonomy
+vm.io.read_checkv("quality_summary.tsv", data)           # completeness, contamination, quality
+vm.io.read_vcontact("genome_by_genome_overview.csv", data)
+kraken = vm.io.read_kraken2_report("reports/")           # one report per sample, Viruses subtree
+data = vm.io.read_h5ad("virome.h5ad")                    # also read_h5mu / read_zarr / write_h5mu
+```
+
+Adapter fixtures follow each tool's documented output; please report mismatches with real files.
+
+## Large datasets
+
+Storage and every analysis step stay sparse: nothing densifies the full matrix.
+`python benchmarks/scale.py 10000 100000 0.005` on a laptop: 10,000 samples × 100,000 features
+(2.2 M non-zero cells; 8 GB if dense). All 15 benchmarked operations (validation, diversity,
+prevalence, normalisation, aggregation, heatmaps, UpSet, accumulation, Jaccard, sparse PCA,
+filtering) finish in under 1 s each, with 0.9 GB peak memory. Bray-Curtis, Aitchison and CLR are
+inherently dense and refuse past a size guard with advice; Jaccard and PCA have sparse paths.
+
+For matrices too big to embed in an HTML file, serve them:
+
+```bash
+viromosaic serve study.vmz          # FastAPI on 127.0.0.1:8765 (pip install "viromosaic[server]")
+```
+
+The served explorer adds a **tiled heatmap** of the whole matrix. The browser fetches only the
+Arrow tiles in view from a multiscale pyramid, and every block keeps mean, max and prevalence.
+It is drawn with WebGL (deck.gl), and so are scatters above 20,000 points. Endpoints are listed
+in `viromosaic/server.py` and at `/api/docs`.
+
+## JavaScript SDK
+
+`packages/` is an npm-workspaces TypeScript monorepo:
+`@viromosaic/core` (selection bus, Arrow client, colour maps), `@viromosaic/charts`
+(`ScatterGL`, `TiledHeatmap`) and `@viromosaic/explorer` (`MosaicExplorer`, plus the IIFE bundle
+`src/viromosaic/_assets/viromosaic-gl.js` that Python pages load). Users of the Python package
+need no Node.js; the bundle is prebuilt.
+
+```js
+import { MosaicDataset, MosaicExplorer } from "@viromosaic/explorer";
+const dataset = await MosaicDataset.open("http://127.0.0.1:8765");
+const explorer = new MosaicExplorer({ container: "#viromosaic", dataset, views: ["embedding", "heatmap"] });
+await explorer.render();
+explorer.bus.on(b => console.log([...b.samples]));
+```
+
+Development: `npm install && npm run build` (type-check, emit `dist/`, rebuild the bundle), `npm test`.
+
 ## Exploring: filters, selections, bookmarks, notebooks
 
 Pages built from a dataset (`vm.explore`, `vm.Dashboard`, `vm.report.create`) include:
@@ -111,12 +164,13 @@ viewer.save_selection("core")       # also appears in the widget's Saved list
 
 | Namespace | Contents |
 |---|---|
-| `vm.read`, `vm.io` | generic CSV/TSV/Excel/Parquet, FASTA, GFF3 and Newick readers; `.vmz` workspaces (zip or directory) |
+| `vm.read`, `vm.io` | generic CSV/TSV/Excel/Parquet, FASTA, GFF3 and Newick readers; `.vmz` workspaces (zip or directory); geNomad, CheckV, vConTACT, CoverM, Kraken2, Bracken adapters; H5AD/H5MU/Zarr |
 | `vm.MosaicData` | samples, participants, features, modalities, embeddings, distances, phylogenies, associations, selections, provenance |
 | `vm.pp` | `filter_features`, `normalize` (relative abundance, CPM, TPM, log1p, CLR), `detection_threshold` |
 | `vm.tl` | alpha and beta diversity (pairwise-complete when cells are missing), PCoA, PCA, UMAP, prevalence with Wilson CIs, exact rarefaction, accumulation, feature sets / intersections, `block_summary` |
 | `vm.stats` | Spearman/Pearson associations with n, CI, BH/Bonferroni q; group comparisons; PERMANOVA |
 | `vm.pl` | `heatmap`, `embedding`, `scatter`, `composition`, `diversity`, `prevalence`, `rank_abundance`, `rarefaction`, `accumulation`, `upset`, `beta_matrix`, `modality_comparison`, `associations`, `custom` |
+| `vm.server`, `vm.serve` | FastAPI server: Arrow endpoints, tile pyramid (`vm.tiles.TilePyramid`), served explorer |
 | `vm.widgets` | `Explorer` Jupyter widget (anywidget) with two-way selection, filter and bookmark sync |
 | `vm.Dashboard`, `vm.explore` | linked multi-view pages; optional loopback HTTP server |
 | `vm.report` | single-file interactive HTML report with methods, software versions and checksums |
@@ -133,14 +187,13 @@ Snakemake/Nextflow rules.
 python -m pytest
 ```
 
-## Known limitations (0.1)
+## Known limitations
 
-- Rendering uses Canvas 2D, not WebGL. It is smooth up to roughly 10⁵ scatter points and a few
-  million heatmap cells; WebGL/deck.gl layers and tiled data are planned.
-- Analyses convert matrices to dense arrays internally. Storage is sparse, but
-  10⁴ samples × 10⁵ features will not fit in memory yet.
+- Self-contained HTML files embed their data. Above roughly 10⁴ samples, use `viromosaic serve`
+  for the tiled heatmap.
+- Dense tiles are ~1.3 MB each, which is fine locally but not tuned for remote servers.
 - HTML outputs embed their data. Do not share them for controlled-access datasets.
-  `serve` binds to 127.0.0.1 by default and warns if you bind elsewhere.
+  `serve` binds to 127.0.0.1 by default, has no authentication, and warns if you bind elsewhere.
 - No phylogeny, genome, spatial or temporal views yet.
 - The notebook widget has been tested against a simulated widget model, not yet inside a
   real JupyterLab/VS Code frontend.

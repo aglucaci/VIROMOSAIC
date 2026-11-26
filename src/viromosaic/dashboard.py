@@ -79,8 +79,12 @@ def default_views(data: MosaicData, groupby: str | None = None, modality: str | 
     figs = []
     mod = data.modality(modality)
     if not data.embeddings and mod.is_viral and len(data.samples) >= 3:
-        tl.beta_diversity(data, modality=mod.name)
-        tl.pcoa(data)
+        if len(data.samples) <= 3000 and len(data.samples) * mod.shape[1] <= 2e8:
+            tl.beta_diversity(data, modality=mod.name)
+            tl.pcoa(data)
+        else:  # PCoA needs an n×n distance matrix and O(n³) eigendecomposition; use sparse PCA instead
+            tl.pca(data, modality=mod.name, n_components=5,
+                   layer="relative_abundance" if "relative_abundance" in mod.layers else None)
     if data.embeddings:
         basis = "pcoa" if "pcoa" in data.embeddings else next(iter(data.embeddings))
         figs.append(pl.embedding(data, basis=basis, color=groupby))

@@ -759,9 +759,13 @@
     head.appendChild(badge); head.appendChild(tools);
     const wrap = el("div", { class: "vm-canvaswrap" }), legend = el("div", { class: "vm-legend" }), prov = provenancePanel(fig);
     host.appendChild(head); host.appendChild(wrap); host.appendChild(legend); host.appendChild(prov);
-    const fn = VIEWS[fig.spec.view] || VM.views[fig.spec.view];
-    if (!fn) { wrap.appendChild(el("p", { class: "vm-note", text: `No renderer registered for view "${fig.spec.view}".` })); return null; }
-    if ((fig.spec.view === "heatmap" && fig.payload.row_entity !== "sample") || (fig.spec.view === "composition" && fig.payload.mode === "sample")) host.classList.add("vm-wide");
+    const gl = fig.spec.renderer === "webgl" ? VM.views[fig.spec.view + ":gl"] : null;
+    if (fig.spec.renderer === "webgl" && !gl) console.info(`VIROMOSAIC: WebGL renderer not loaded; drawing "${fig.spec.view}" with Canvas 2D`);
+    const fn = gl || VIEWS[fig.spec.view] || VM.views[fig.spec.view];
+    if (!fn) { wrap.appendChild(el("p", { class: "vm-note", text: fig.spec.view === "heatmap_tiles"
+      ? "This tiled heatmap streams data from a VIROMOSAIC server: open it with `viromosaic serve` or `vm.serve(data)`."
+      : `No renderer registered for view "${fig.spec.view}".` })); return null; }
+    if ((fig.spec.view === "heatmap" && fig.payload.row_entity !== "sample") || fig.spec.view === "heatmap_tiles" || (fig.spec.view === "composition" && fig.payload.mode === "sample")) host.classList.add("vm-wide");
     const v = fn({ fig, wrap, head, legend, bus });
     tools.appendChild(el("button", { class: "vm-btn", text: "Methods", title: "Methods, provenance and Python code", onclick: () => prov.classList.toggle("vm-open") }));
     tools.appendChild(el("button", { class: "vm-btn", text: "PNG", title: "Download this view as PNG", onclick: () => {

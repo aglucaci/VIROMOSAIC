@@ -29,9 +29,12 @@ dependencies = [
 parquet = ["pyarrow>=12"]
 umap = ["umap-learn>=0.5"]
 notebook = ["anywidget>=0.9"]
+anndata = ["anndata>=0.10", "mudata>=0.3", "zarr>=2.16"]
+server = ["fastapi>=0.100", "uvicorn>=0.23", "pyarrow>=12"]
 statistics = ["scikit-learn>=1.1"]
 dev = ["pytest>=7", "jsonschema>=4", "anywidget>=0.9"]
-all = ["pyarrow>=12", "umap-learn>=0.5", "scikit-learn>=1.1", "anywidget>=0.9"]
+all = ["pyarrow>=12", "umap-learn>=0.5", "scikit-learn>=1.1", "anywidget>=0.9", "anndata>=0.10", "mudata>=0.3",
+       "zarr>=2.16", "fastapi>=0.100", "uvicorn>=0.23"]
 
 [project.scripts]
 viromosaic = "viromosaic.cli:main"

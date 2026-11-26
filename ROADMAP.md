@@ -20,11 +20,16 @@ Estimates are illustrative, not commitments.
 - [x] UpSet, accumulation and rarefaction curves; beta-diversity matrix view
 - [ ] Verify the widget in JupyterLab, Notebook 7 and VS Code (so far tested only against a simulated widget model)
 
-## v0.3 — scale and multimodal
-- [ ] TypeScript/Vite monorepo (`packages/core`, `charts`, `explorer`) and `@viromosaic/*` JS SDK
-- [ ] WebGL (deck.gl / luma.gl) scatter and tiled heatmap layers; Arrow IPC transport
-- [ ] Sparse/chunked computation paths for 10⁴ × 10⁵ matrices; FastAPI tile server
-- [ ] H5AD/H5MU/Zarr import; adapters for geNomad, CheckV, vConTACT, CoverM, Kraken2/Bracken
+## v0.3 — scale and multimodal (in progress, 0.3.0.dev0)
+- [x] TypeScript/Vite monorepo (`packages/core`, `charts`, `explorer`) and `@viromosaic/*` JS SDK
+- [x] WebGL (deck.gl) scatter and tiled heatmap layers; Arrow IPC transport
+- [x] Sparse computation paths for 10⁴ × 10⁵ matrices (`benchmarks/scale.py`); FastAPI tile server
+- [x] H5AD/H5MU/Zarr import; adapters for geNomad, CheckV, vConTACT, CoverM, Kraken2/Bracken
+- [ ] Check adapters against real tool outputs (fixtures are hand-written from documented formats;
+      vConTACT3 column names in particular are heuristic)
+- [ ] Smaller tiles (compressed or sparse Arrow encoding; ~1.3 MB per dense 256² tile today)
+- [ ] Publish `@viromosaic/*` to npm; CI building the bundle into the wheel
+- [ ] Sparse Bray-Curtis/Aitchison at 10⁴ samples (currently dense with a size guard; Jaccard is sparse)
 
 ## v0.4 — genomic and evolutionary
 - [ ] Phylogeny view (rectangular/circular/unrooted; clade selection linked to abundance)

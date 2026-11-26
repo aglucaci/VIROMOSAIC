@@ -1,0 +1,12 @@
+{
+  "name": "@viromosaic/core",
+  "version": "0.3.0-dev.0",
+  "description": "VIROMOSAIC core: selection bus, dataset client, Arrow transport, colour maps",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "files": ["dist"],
+  "license": "MIT",
+  "dependencies": { "apache-arrow": "^21.2.0" }
+}

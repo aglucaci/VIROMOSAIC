@@ -14,6 +14,9 @@ import numpy as np
 from .._version import __version__
 
 SPEC_SCHEMA_VERSION = "1.0"
+#: scatter-type views drawn with WebGL (deck.gl) above this many points, if the bundle is present
+WEBGL_VIEWS = ("embedding", "prevalence", "modality_comparison", "associations")
+WEBGL_THRESHOLD = 20_000
 _ASSETS = Path(__file__).resolve().parent.parent / "_assets"
 
 
@@ -71,8 +74,19 @@ def build_document(figures: list["Figure"], *, title: str, layout: str = "grid",
     return encode(doc)
 
 
+def _gl_scripts(figures, scripts):
+    """Inline the WebGL bundle when a figure needs it (standalone files must work offline)."""
+    if scripts is not None:
+        return "".join(f'<script src="{html.escape(s)}"></script>' for s in scripts)
+    needs = any(f.spec.get("renderer") == "webgl" or f.view == "heatmap_tiles" for f in figures)
+    path = _ASSETS / "viromosaic-gl.js"
+    if needs and path.exists():
+        return "<script>" + path.read_text(encoding="utf-8").replace("</script", "<\\/script") + "</script>"
+    return ""
+
+
 def html_document(figures: list["Figure"], *, title: str, body: str | None = None, extra: dict | None = None,
-                  layout: str = "single", data=None) -> str:
+                  layout: str = "single", data=None, scripts: list[str] | None = None) -> str:
     """Self-contained HTML (inline JS/CSS, no network access needed). Passing ``data`` enables
     the metadata filter and preloads the dataset's saved selections."""
     doc = build_document(figures, title=title, layout=layout, data=data, extra=extra)
@@ -89,6 +103,7 @@ def html_document(figures: list["Figure"], *, title: str, body: str | None = Non
         f"<script type=\"application/json\" id=\"vm-data\">{data}</script>"
         f"<script>{_asset('viromosaic.js')}</script>"
         f"<script>{_plugin_js()}</script>"
+        f"{_gl_scripts(figures, scripts)}"
         "<script>VM.mount(document.getElementById('vm-app'), JSON.parse(document.getElementById('vm-data').textContent));</script>"
         "</body></html>\n"
     )
@@ -103,6 +118,9 @@ class Figure:
         spec.setdefault("interactions", {"zoom": True, "hover": True, "selection": True})
         self.spec = spec
         self.payload = payload
+        if spec["view"] in WEBGL_VIEWS and "renderer" not in spec:
+            n = len(payload.get("x", ()))
+            spec["renderer"] = "webgl" if n > WEBGL_THRESHOLD else "canvas"
 
     @property
     def view(self) -> str:
@@ -113,7 +131,7 @@ class Figure:
         return self.spec.get("title") or self.view.replace("_", " ").title()
 
     def to_dict(self) -> dict:
-        return {"spec": self.spec, "payload": self.payload}
+        return {"spec": self.spec, "payload": {k: v for k, v in self.payload.items() if not k.startswith("_")}}
 
     def to_json(self, path=None, include_data: bool = True) -> str:
         obj = self.to_dict() if include_data else {"spec": self.spec}

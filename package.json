@@ -1,0 +1,17 @@
+{
+  "name": "viromosaic-monorepo",
+  "private": true,
+  "description": "VIROMOSAIC JavaScript SDK (TypeScript) — built into the Python package's assets",
+  "workspaces": ["packages/core", "packages/charts", "packages/explorer"],
+  "scripts": {
+    "build": "tsc -b packages/core packages/charts packages/explorer && npm run bundle -w @viromosaic/explorer",
+    "typecheck": "tsc -b packages/core packages/charts packages/explorer --noEmit",
+    "test": "vitest run",
+    "clean": "rm -rf packages/*/dist packages/*/tsconfig.tsbuildinfo"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "vitest": "^2.1.8"
+  }
+}

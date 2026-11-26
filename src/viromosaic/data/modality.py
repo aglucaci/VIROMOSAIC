@@ -101,50 +101,62 @@ class Modality:
         return arr
 
     def state_counts(self, layer: str | None = None) -> dict[str, int]:
+        """Cell counts by observation state, computed without densifying."""
         X = self.layer(layer)
-        st = self.state_array()
-        obs = st == 0
-        total = st.size
-        positive = int(((X.toarray() > 0) & obs).sum()) if total else 0
-        out = {"cells": int(total), "positive": positive, "observed_zero": int(obs.sum()) - positive}
+        total = int(self.shape[0]) * int(self.shape[1])
+        st = self.states.data
+        positive = int((X.data > 0).sum())  # stored values are only at observed cells
+        nonobs = int((st != 0).sum())
+        out = {"cells": total, "positive": positive, "observed_zero": total - nonobs - positive}
         for s in ObsState:
             if s is not ObsState.OBSERVED:
                 out[s.name.lower()] = int((st == s).sum())
         return out
 
     # ------------------------------------------------------- sample alignment
-    def to_samples(self, sample_ids, layer: str | None = None) -> tuple[np.ndarray, np.ndarray]:
-        """Values and states aligned to ``sample_ids`` (rows) × features.
+    def aligned(self, sample_ids, layer: str | None = None) -> "Aligned":
+        """Sparse samples × features view aligned to ``sample_ids`` (never densifies).
 
-        Samples without an assay get state ``NOT_ASSAYED``. Several assays of
-        the same sample (technical replicates) are averaged over observed values.
+        Technical replicates (several assays per sample) are averaged over observed
+        values; a cell is non-observed only if every replicate is, taking the
+        lowest state code. Samples without an assay are flagged in ``assayed``.
         """
         sample_ids = pd.Index(sample_ids).astype(str)
-        vals = self.dense(layer)
-        st = self.state_array()
-        n, f = len(sample_ids), self.shape[1]
-        out_v = np.full((n, f), np.nan)
-        out_s = np.full((n, f), int(ObsState.NOT_ASSAYED), dtype=np.uint8)
-        groups = pd.Series(np.arange(len(self.obs_names)), index=self.sample_map.values).groupby(level=0)
-        pos = {s: i for i, s in enumerate(sample_ids)}
-        for sid, rows in groups:
-            i = pos.get(sid)
-            if i is None:
-                continue
-            rows = rows.to_numpy()
-            if len(rows) == 1:
-                out_v[i] = vals[rows[0]]
-                out_s[i] = st[rows[0]]
-            else:
-                with np.errstate(all="ignore"):
-                    import warnings
+        n = len(sample_ids)
+        X = self.layer(layer)
+        S = self.states
+        pos = sample_ids.get_indexer(self.sample_map.to_numpy())
+        keep = np.flatnonzero(pos >= 0)
+        tgt = pos[keep]
+        counts = np.bincount(tgt, minlength=n)
+        A = sp.csr_matrix((np.ones(len(tgt)), (tgt, keep)), shape=(n, X.shape[0]))
+        if (counts <= 1).all():
+            Xa = (A @ X).tocsr()
+            Sa = (A @ S.astype(np.float64)).tocsr()
+            Sa = sp.csr_matrix((Sa.data.astype(np.int8), Sa.indices, Sa.indptr), shape=Sa.shape)
+        else:
+            nonobs = (A @ (S != 0).astype(np.float64)).tocsr()
+            num = (A @ X).tocoo()
+            nob = np.asarray(nonobs[num.row, num.col]).ravel()
+            denom = counts[num.row] - nob
+            Xa = sp.csr_matrix((np.where(denom > 0, num.data / np.maximum(denom, 1), 0.0), (num.row, num.col)),
+                               shape=(n, X.shape[1]))
+            sc = S.tocoo()
+            m = np.isin(sc.row, keep)
+            rows = pos[sc.row[m]]
+            df = pd.DataFrame({"r": rows, "c": sc.col[m], "s": sc.data[m]})
+            agg = df.groupby(["r", "c"])["s"].agg(["min", "size"]).reset_index()
+            full = agg[agg["size"].to_numpy() == counts[agg["r"].to_numpy()]]
+            Sa = sp.csr_matrix((full["min"].to_numpy(np.int8), (full["r"].to_numpy(), full["c"].to_numpy())),
+                               shape=(n, X.shape[1]))
+        Xa.eliminate_zeros()
+        Sa.eliminate_zeros()
+        return Aligned(Xa, Sa, counts > 0, sample_ids, self.var_names)
 
-                    with warnings.catch_warnings():
-                        warnings.simplefilter("ignore", RuntimeWarning)
-                        out_v[i] = np.nanmean(vals[rows], axis=0)
-                sub = st[rows]
-                out_s[i] = np.where((sub == 0).any(axis=0), 0, sub.min(axis=0))
-        return out_v, out_s
+    def to_samples(self, sample_ids, layer: str | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """Dense values (NaN where non-observed) and states aligned to ``sample_ids``.
+        Prefer :meth:`aligned` for large matrices."""
+        return self.aligned(sample_ids, layer).to_dense()
 
     # ----------------------------------------------------------------- subset
     def subset(self, obs=None, var=None) -> "Modality":
@@ -176,3 +188,47 @@ def _positions(index: pd.Index, keys) -> np.ndarray:
         return keys
     loc = index.get_indexer(pd.Index(keys).astype(str))
     return loc[loc >= 0]
+
+
+class Aligned:
+    """Samples × features in sparse form. ``X`` holds values at observed cells only;
+    ``S`` holds non-zero state codes; ``assayed`` marks samples with at least one assay."""
+
+    __slots__ = ("X", "S", "assayed", "sample_ids", "var_names")
+
+    def __init__(self, X, S, assayed, sample_ids, var_names):
+        self.X, self.S, self.assayed = X, S, np.asarray(assayed, bool)
+        self.sample_ids, self.var_names = sample_ids, var_names
+
+    @property
+    def shape(self):
+        return self.X.shape
+
+    def nonobserved(self, rows=None) -> sp.csr_matrix:
+        """Indicator of non-observed cells among assayed rows (unassayed rows are excluded)."""
+        S = self.S if rows is None else self.S[rows]
+        return (S != 0).astype(np.float64).tocsr()
+
+    def n_observed_per_feature(self, rows=None) -> np.ndarray:
+        assayed = self.assayed if rows is None else self.assayed[rows]
+        return int(assayed.sum()) - np.asarray(self.nonobserved(rows).sum(axis=0)).ravel()
+
+    def n_detected_per_feature(self, rows=None) -> np.ndarray:
+        X = self.X if rows is None else self.X[rows]
+        return np.asarray((X > 0).sum(axis=0)).ravel()
+
+    def columns(self, idx) -> "Aligned":
+        return Aligned(self.X[:, idx].tocsr(), self.S[:, idx].tocsr(), self.assayed, self.sample_ids,
+                       self.var_names[idx])
+
+    def rows(self, idx) -> "Aligned":
+        return Aligned(self.X[idx].tocsr(), self.S[idx].tocsr(), self.assayed[idx], self.sample_ids[idx],
+                       self.var_names)
+
+    def to_dense(self) -> tuple[np.ndarray, np.ndarray]:
+        n, f = self.X.shape
+        st = self.S.toarray().astype(np.uint8)
+        st[~self.assayed] = ObsState.NOT_ASSAYED
+        v = self.X.toarray()
+        v[st != 0] = np.nan
+        return v, st

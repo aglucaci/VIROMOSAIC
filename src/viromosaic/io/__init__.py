@@ -6,6 +6,8 @@ import os
 from ..data.mosaic import MosaicData
 from .tables import parse_taxonomy, read_fasta, read_gff3, read_newick, read_table
 from .workspace import read_workspace, write_workspace
+from .adapters import read_bracken, read_checkv, read_coverm, read_genomad, read_kraken2_report, read_vcontact
+from .multimodal import from_anndata, read_h5ad, read_h5mu, read_zarr, write_h5mu
 
 
 def read(abundance=None, samples=None, *, features=None, taxonomy=None, genomes=None, annotations=None,
@@ -44,4 +46,6 @@ def read(abundance=None, samples=None, *, features=None, taxonomy=None, genomes=
 
 
 __all__ = ["read", "read_workspace", "write_workspace", "read_table", "read_fasta", "read_gff3",
-           "read_newick", "parse_taxonomy"]
+           "read_newick", "parse_taxonomy",
+           "read_genomad", "read_checkv", "read_vcontact", "read_coverm", "read_kraken2_report", "read_bracken",
+           "read_h5ad", "read_h5mu", "read_zarr", "write_h5mu", "from_anndata"]

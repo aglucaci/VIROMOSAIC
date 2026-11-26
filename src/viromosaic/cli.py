@@ -103,6 +103,20 @@ def cmd_serve(a):
     from .dashboard import explore
 
     data = _load(a.workspace)
+    if not a.static:
+        try:
+            import fastapi  # noqa: F401
+            import pyarrow  # noqa: F401
+            import uvicorn  # noqa: F401
+        except ImportError:
+            print('note: FastAPI/pyarrow/uvicorn not installed; serving a static explorer without tiled views '
+                  '(pip install "viromosaic[server]")', file=sys.stderr)
+        else:
+            from .server import serve
+
+            serve(data, host=a.host, port=a.port, open_browser=not a.no_browser, groupby=a.groupby,
+                  modality=a.modality)
+            return 0
     out_dir = Path(a.directory) if a.directory else None
     output = (out_dir / "index.html") if out_dir else None
     if out_dir:
@@ -213,7 +227,8 @@ def build_parser() -> argparse.ArgumentParser:
         else:
             s.add_argument("--host", default="127.0.0.1")
             s.add_argument("--port", type=int, default=8765)
-            s.add_argument("--directory", help="where to write index.html (default: temp dir)")
+            s.add_argument("--directory", help="where to write index.html (static mode only)")
+            s.add_argument("--static", action="store_true", help="serve a static HTML explorer (no tile API)")
         s.set_defaults(fn=fn)
 
     s = sub.add_parser("report", help="write an interactive HTML report")

@@ -47,7 +47,7 @@ def _corr_block(x: np.ndarray, Y: np.ndarray, method: str):
 def association(data: MosaicData, *, x_modality: str | None = None, y_modality: str, method: str = "spearman",
                 x_layer: str | None = None, y_layer: str | None = None, adjust: str = "fdr_bh",
                 min_pairs: int = 10, x_features=None, y_features=None, key_added: str | None = None,
-                confidence: float = 0.95) -> pd.DataFrame:
+                confidence: float = 0.95, max_dense_cells: float = 5e7) -> pd.DataFrame:
     """Pairwise correlations between features of two modalities, matched on sample id.
 
     Uses pairwise-complete observations (cells observed in both modalities); ranks
@@ -62,13 +62,20 @@ def association(data: MosaicData, *, x_modality: str | None = None, y_modality: 
     if y_features is not None:
         my = my.subset(var=list(y_features))
     sids = data.samples.index
-    xv, xs = mx.to_samples(sids, x_layer)
+    # x is densified one feature at a time (it may be a large viral matrix); y must fit in memory
+    AX = mx.aligned(sids, x_layer)
+    if len(sids) * my.shape[1] > max_dense_cells:
+        raise ValueError(f"y_modality {my.name!r} has {my.shape[1]:,} features; pass y_features= to restrict it")
     yv, ys = my.to_samples(sids, y_layer)
-    xo, yo = xs == 0, ys == 0
+    yo = ys == 0
+    XC, SC = AX.X.tocsc(), AX.S.tocsc()
     z = _st.norm.ppf(0.5 + confidence / 2)
     rows = []
     for i, fx in enumerate(mx.var_names):
-        xm = xo[:, i]
+        xcol = np.zeros(len(sids))
+        xcol[XC.indices[XC.indptr[i]:XC.indptr[i + 1]]] = XC.data[XC.indptr[i]:XC.indptr[i + 1]]
+        xm = AX.assayed.copy()
+        xm[SC.indices[SC.indptr[i]:SC.indptr[i + 1]]] = False
         if xm.sum() < min_pairs:
             continue
         both = xm[:, None] & yo
@@ -77,11 +84,11 @@ def association(data: MosaicData, *, x_modality: str | None = None, y_modality: 
         uniform = (both == both[:, [0]]).all() if both.shape[1] else True
         if uniform and n.size and n[0] >= min_pairs:
             m = both[:, 0]
-            r = _corr_block(xv[m, i], yv[m], method)
+            r = _corr_block(xcol[m], yv[m], method)
         else:
             for j in np.flatnonzero(n >= min_pairs):
                 m = both[:, j]
-                r[j] = _corr_block(xv[m, i], yv[m, j][:, None], method)[0]
+                r[j] = _corr_block(xcol[m], yv[m, j][:, None], method)[0]
         for j in np.flatnonzero((n >= min_pairs) & ~np.isnan(r)):
             rows.append((fx, my.var_names[j], r[j], int(n[j])))
     df = pd.DataFrame(rows, columns=["x_feature", "y_feature", "r", "n"])

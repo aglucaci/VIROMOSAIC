@@ -1,0 +1,13 @@
+{
+  "name": "@viromosaic/explorer",
+  "version": "0.3.0-dev.0",
+  "description": "VIROMOSAIC explorer SDK and the browser bundle used by the Python package",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "files": ["dist"],
+  "license": "MIT",
+  "scripts": { "bundle": "vite build" },
+  "dependencies": { "@viromosaic/core": "0.3.0-dev.0", "@viromosaic/charts": "0.3.0-dev.0" }
+}
