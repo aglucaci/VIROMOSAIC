@@ -300,3 +300,93 @@ def hierarchical_order(X: np.ndarray, metric: str = "braycurtis", method: str = 
     if X.shape[0] <= 2000:
         Z = optimal_leaf_ordering(Z, d)
     return leaves_list(Z)
+
+
+# ------------------------------------------------------ rarefaction & sets
+def rarefaction(data: MosaicData, *, modality: str | None = None, layer: str = "raw", depths=None,
+                n_points: int = 25) -> pd.DataFrame:
+    """Expected observed richness when subsampling each sample to depth n (exact
+    hypergeometric expectation, no random subsampling):
+
+        E[S_n] = Σ_i 1 − C(N − N_i, n) / C(N, n)
+
+    Uses observed integer counts only; non-observed cells contribute nothing.
+    Returns a long table (sample_id, depth, richness).
+    """
+    from scipy.special import gammaln
+
+    mod = data.modality(modality)
+    v, st = mod.to_samples(data.samples.index, layer)
+    obs = st == 0
+    C = np.rint(np.where(obs, np.nan_to_num(v), 0)).astype(np.int64)
+    rows = []
+    for i, (sid, c) in enumerate(zip(data.samples.index, C)):
+        if not (st[i] != 3).any():
+            continue
+        c = c[c > 0]
+        N = int(c.sum())
+        if N == 0:
+            continue
+        grid = (np.asarray(depths, dtype=np.int64) if depths is not None else
+                np.unique(np.round(np.geomspace(1, N, n_points)).astype(np.int64)))
+        grid = grid[(grid >= 1) & (grid <= N)]
+        lnCN = gammaln(N + 1) - gammaln(grid + 1) - gammaln(N - grid + 1)
+        rest = (N - c)[:, None]
+        n = grid[None, :]
+        with np.errstate(invalid="ignore"):
+            lnCr = gammaln(rest + 1) - gammaln(n + 1) - gammaln(rest - n + 1)
+        p_absent = np.where(rest >= n, np.exp(lnCr - lnCN[None, :]), 0.0)
+        S = (1 - p_absent).sum(axis=0)
+        rows.extend(zip([sid] * len(grid), grid.tolist(), S.tolist()))
+    out = pd.DataFrame(rows, columns=["sample_id", "depth", "richness"])
+    data.provenance.record("tl.rarefaction", dict(modality=mod.name, layer=layer, n_points=n_points,
+                                                  depths=None if depths is None else list(map(int, depths))))
+    return out
+
+
+def accumulation(data: MosaicData, *, modality: str | None = None, groupby: str | None = None,
+                 permutations: int = 100, random_state: int | None = 0) -> pd.DataFrame:
+    """Feature accumulation curves: cumulative distinct features detected as samples are
+    added in random order (mean ± sd over permutations), per group. Only assayed samples count."""
+    mod = data.modality(modality)
+    v, st = mod.to_samples(data.samples.index, "raw")
+    det = (st == 0) & (np.nan_to_num(v) > 0)
+    assayed = (st != 3).any(axis=1)
+    g = (data.obs_table()[groupby].astype(str).to_numpy() if groupby else np.array(["all"] * len(det)))
+    rng = np.random.default_rng(random_state)
+    frames = []
+    for name in sorted(set(g[assayed])):
+        D = det[(g == name) & assayed]
+        k = D.shape[0]
+        curves = np.empty((permutations, k))
+        for r in range(permutations):
+            order = rng.permutation(k)
+            curves[r] = np.logical_or.accumulate(D[order], axis=0).sum(axis=1)
+        frames.append(pd.DataFrame({"group": name, "n_samples": np.arange(1, k + 1),
+                                    "mean": curves.mean(0), "sd": curves.std(0),
+                                    "lo": np.percentile(curves, 2.5, axis=0),
+                                    "hi": np.percentile(curves, 97.5, axis=0)}))
+    out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    data.provenance.record("tl.accumulation", dict(modality=mod.name, groupby=groupby, permutations=permutations,
+                                                   random_state=random_state))
+    return out
+
+
+def feature_sets(data: MosaicData, *, groupby: str, modality: str | None = None, min_prevalence: float = 0.0,
+                 min_samples: int = 1) -> pd.DataFrame:
+    """Feature × group membership: a feature belongs to a group if it is detected in at least
+    ``min_samples`` samples and at a prevalence (detected / observed) ≥ ``min_prevalence``."""
+    P = prevalence(data, modality=modality, groupby=groupby)
+    ok = (P["n_detected"] >= min_samples) & (P["prevalence"].fillna(0) >= min_prevalence) & (P["n_detected"] > 0)
+    M = P.assign(member=ok).pivot(index="feature_id", columns="group", values="member").fillna(False).astype(bool)
+    return M
+
+
+def intersections(membership: pd.DataFrame) -> pd.DataFrame:
+    """Exclusive intersections (UpSet semantics): each feature counted once, under the exact
+    combination of sets it belongs to."""
+    M = membership[membership.any(axis=1)]
+    key = M.apply(lambda r: tuple(c for c in M.columns if r[c]), axis=1)
+    groups = pd.Series(M.index, index=M.index).groupby(key.values)
+    rows = [{"sets": list(k), "degree": len(k), "size": len(v), "features": list(v)} for k, v in groups]
+    return pd.DataFrame(rows).sort_values(["size", "degree"], ascending=[False, True]).reset_index(drop=True)

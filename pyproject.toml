@@ -28,9 +28,10 @@ dependencies = [
 [project.optional-dependencies]
 parquet = ["pyarrow>=12"]
 umap = ["umap-learn>=0.5"]
+notebook = ["anywidget>=0.9"]
 statistics = ["scikit-learn>=1.1"]
-dev = ["pytest>=7", "jsonschema>=4"]
-all = ["pyarrow>=12", "umap-learn>=0.5", "scikit-learn>=1.1"]
+dev = ["pytest>=7", "jsonschema>=4", "anywidget>=0.9"]
+all = ["pyarrow>=12", "umap-learn>=0.5", "scikit-learn>=1.1", "anywidget>=0.9"]
 
 [project.scripts]
 viromosaic = "viromosaic.cli:main"

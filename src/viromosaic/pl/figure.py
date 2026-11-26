@@ -59,12 +59,24 @@ def _plugin_js() -> str:
     return plugin_js().replace("</script", "<\\/script")
 
 
+def build_document(figures: list["Figure"], *, title: str, layout: str = "grid", data=None,
+                   extra: dict | None = None) -> dict:
+    """The JSON document consumed by ``VM.mount`` (HTML pages and the notebook widget)."""
+    doc = {"title": title, "layout": layout, "version": __version__, "figures": [f.to_dict() for f in figures]}
+    if data is not None:
+        from ._common import document_extras
+
+        doc.update(document_extras(data))
+    doc.update(extra or {})
+    return encode(doc)
+
+
 def html_document(figures: list["Figure"], *, title: str, body: str | None = None, extra: dict | None = None,
-                  layout: str = "single") -> str:
-    """Self-contained HTML (inline JS/CSS, no network access needed)."""
-    doc = {"title": title, "layout": layout, "version": __version__,
-           "figures": [f.to_dict() for f in figures], **(extra or {})}
-    data = json.dumps(encode(doc), separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
+                  layout: str = "single", data=None) -> str:
+    """Self-contained HTML (inline JS/CSS, no network access needed). Passing ``data`` enables
+    the metadata filter and preloads the dataset's saved selections."""
+    doc = build_document(figures, title=title, layout=layout, data=data, extra=extra)
+    data = json.dumps(doc, separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
     if body is None:
         body = "".join(f'<section class="vm-panel" data-vm-fig="{i}"></section>' for i in range(len(figures)))
         body = f'<main class="vm-{layout}">{body}</main>'
@@ -73,7 +85,7 @@ def html_document(figures: list["Figure"], *, title: str, body: str | None = Non
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         f"<meta name=\"generator\" content=\"VIROMOSAIC {__version__}\">"
         f"<title>{html.escape(title)}</title><style>{_asset('viromosaic.css')}</style></head>"
-        f"<body><div id=\"vm-app\">{body}</div>"
+        f"<body class=\"vm-page\"><div id=\"vm-app\" class=\"vm-root\">{body}</div>"
         f"<script type=\"application/json\" id=\"vm-data\">{data}</script>"
         f"<script>{_asset('viromosaic.js')}</script>"
         f"<script>{_plugin_js()}</script>"

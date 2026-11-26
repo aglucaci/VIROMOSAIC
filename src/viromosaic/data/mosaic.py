@@ -26,10 +26,20 @@ class Selection:
     features: list[str] = field(default_factory=list)
     description: str = ""
     created: str = field(default_factory=lambda: _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"))
+    query: str = ""                                    #: sample filter active when saved (pandas query)
+    filter: list = field(default_factory=list)         #: browser filter state, to restore the filter UI
 
     def to_dict(self) -> dict:
         return {"name": self.name, "samples": list(self.samples), "features": list(self.features),
-                "description": self.description, "created": self.created}
+                "description": self.description, "created": self.created, "query": self.query,
+                "filter": list(self.filter)}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Selection":
+        return cls(name=str(d.get("name", "selection")), samples=[str(x) for x in d.get("samples", [])],
+                   features=[str(x) for x in d.get("features", [])], description=d.get("description", "") or "",
+                   created=d.get("created") or _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+                   query=d.get("query", "") or "", filter=list(d.get("filter") or []))
 
 
 @dataclass
@@ -239,23 +249,36 @@ class MosaicData:
         self.provenance.record("add_annotations", {}, input=_src_info(gff3), n_records=len(self.annotations))
 
     # ----------------------------------------------------------- selections
-    def save_selection(self, name: str, samples=(), features=(), description: str = "") -> Selection:
-        sel = Selection(name, [str(s) for s in samples], [str(f) for f in features], description)
+    def save_selection(self, name: str, samples=(), features=(), description: str = "", query: str = "") -> Selection:
+        sel = Selection(name, [str(s) for s in samples], [str(f) for f in features], description, query=query)
         self.selections[name] = sel
         self.provenance.record("save_selection", {"name": name, "n_samples": len(sel.samples),
                                                   "n_features": len(sel.features)})
         return sel
 
-    def load_selection(self, path_or_dict) -> Selection:
-        """Load a selection exported from the browser explorer (JSON)."""
+    def load_selection(self, path_or_obj):
+        """Load selection(s) exported from the explorer: a JSON file, a dict, or a list of dicts.
+        Returns the Selection (or a list for list input). Bookmarks keep their filter query."""
         import json
 
-        d = path_or_dict
-        if not isinstance(d, dict):
+        d = path_or_obj
+        if isinstance(d, (str, os.PathLike)):
             with open(d) as fh:
                 d = json.load(fh)
-        return self.save_selection(d.get("name", "selection"), d.get("samples", []), d.get("features", []),
-                                   d.get("description", ""))
+        items = d if isinstance(d, list) else [d]
+        out = []
+        for item in items:
+            sel = Selection.from_dict(item)
+            self.selections[sel.name] = sel
+            out.append(sel)
+        self.provenance.record("load_selection", {"names": [s.name for s in out]})
+        return out if isinstance(d, list) else out[0]
+
+    def apply_selection(self, name: str) -> "MosaicData":
+        """Subset to a saved selection, re-applying its filter query first (if any)."""
+        sel = self.selections[name]
+        base = self.query_samples(sel.query) if sel.query else self
+        return base.subset(samples=sel.samples or None, features=sel.features or None)
 
     # ------------------------------------------------------------ accessors
     def obs_table(self) -> pd.DataFrame:

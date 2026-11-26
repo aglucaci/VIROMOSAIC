@@ -9,7 +9,7 @@
     "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$" },
     "view": {
       "type": "string",
-      "description": "Built-in views: heatmap, embedding, composition, diversity, prevalence, rank_abundance, modality_comparison, associations. Plugins may register more."
+      "description": "Built-in renderers: heatmap, embedding, composition, diversity, prevalence, rank_abundance, modality_comparison, associations, lines, upset. Plugins may register more."
     },
     "title": { "type": "string" },
     "data": {

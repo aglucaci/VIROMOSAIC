@@ -8,7 +8,8 @@ from pathlib import Path
 
 from ._version import __version__
 
-EXPORT_VIEWS = ("heatmap", "embedding", "composition", "diversity", "prevalence", "rank_abundance", "associations")
+EXPORT_VIEWS = ("heatmap", "embedding", "composition", "diversity", "prevalence", "rank_abundance", "associations",
+                "rarefaction", "accumulation", "upset", "beta_matrix")
 
 _TEMPLATE_README = """# VIROMOSAIC study
 
@@ -126,7 +127,8 @@ def cmd_export(a):
 
     data = _load(a.workspace)
     kw = {}
-    if a.view in ("heatmap", "composition", "prevalence", "rank_abundance") and a.modality:
+    if a.view in ("heatmap", "composition", "prevalence", "rank_abundance", "rarefaction", "accumulation",
+                  "upset") and a.modality:
         kw["modality"] = a.modality
     if a.view == "heatmap":
         kw.update(groupby=a.groupby, layer=a.layer, feature_rank=a.rank, top_features=a.top)
@@ -136,8 +138,14 @@ def cmd_export(a):
         kw.update(groupby=a.groupby, rank=a.rank or "family")
     elif a.view == "diversity":
         kw.update(groupby=a.groupby, metric=a.metric, modality=a.modality)
-    elif a.view == "rank_abundance":
+    elif a.view in ("rank_abundance", "accumulation", "upset", "beta_matrix"):
+        if a.view == "upset" and not a.groupby:
+            raise ValueError("--view upset needs --groupby")
         kw.update(groupby=a.groupby)
+        if a.view == "beta_matrix":
+            kw.pop("modality", None)
+    elif a.view == "rarefaction":
+        kw.update(color=a.color or a.groupby)
     fig = getattr(pl, a.view)(data, **{k: v for k, v in kw.items() if v is not None})
     out = a.output or f"{a.view}.{a.format}"
     fig.save(out, dpi=a.dpi)

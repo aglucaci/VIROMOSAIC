@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .figure import Figure
 from .views import (associations, composition, diversity, embedding, heatmap, modality_comparison, prevalence,
-                    rank_abundance, scatter)
+                    rank_abundance, scatter, rarefaction, accumulation, upset, beta_matrix)
 
 
 def custom(name: str, *args, title: str | None = None, height: int = 440, **kwargs) -> Figure:
@@ -21,4 +21,5 @@ def custom(name: str, *args, title: str | None = None, height: int = 440, **kwar
 
 
 __all__ = ["Figure", "heatmap", "embedding", "composition", "diversity", "prevalence", "rank_abundance",
-           "modality_comparison", "associations", "scatter", "custom"]
+           "modality_comparison", "associations", "scatter", "rarefaction", "accumulation", "upset",
+           "beta_matrix", "custom"]

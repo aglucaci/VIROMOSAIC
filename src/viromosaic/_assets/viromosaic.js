@@ -85,8 +85,18 @@
 
   // ---------------------------------------------------------- selection bus
   class Bus {
-    constructor() { this.samples = new Set(); this.features = new Set(); this.ls = []; this.past = []; this.future = []; }
+    constructor() { this.samples = new Set(); this.features = new Set(); this.ls = []; this.past = []; this.future = [];
+      this.filter = null; this.filterQuery = ""; this.filterState = []; }
     on(fn) { this.ls.push(fn); }
+    /* Filter = samples allowed in the active dataset (null = all). Unlike a selection it
+       removes samples from views; feature-level views computed in Python are marked unfiltered. */
+    allowed(id) { return !this.filter || this.filter.has(id); }
+    setFilter(set, query, state) {
+      const S = set ? new Set(set) : null;
+      this.filter = S; this.filterQuery = query || ""; this.filterState = state || [];
+      if (S) this.samples = new Set([...this.samples].filter(x => S.has(x)));
+      this.emit();
+    }
     snapshot() { return [new Set(this.samples), new Set(this.features)]; }
     set(samples, features, mode) {
       this.past.push(this.snapshot()); this.future = [];
@@ -97,7 +107,7 @@
         if (mode === "toggle") { ids.forEach(x => cur.has(x) ? cur.delete(x) : cur.add(x)); return cur; }
         return new Set(ids);
       };
-      this.samples = apply(this.samples, samples);
+      this.samples = apply(this.samples, samples ? samples.filter(x => this.allowed(x)) : samples);
       this.features = apply(this.features, features);
       this.emit();
     }
@@ -191,6 +201,7 @@
     const cv = makeCanvas(wrap, H);
     const sid = i => p.entity === "sample" ? p.ids[i] : p.entity === "pair" ? p.sample_ids[i] : null;
     const fid = i => p.entity === "feature" ? p.ids[i] : p.entity === "pair" ? p.feature_ids[i] : null;
+    const ok = i => p.entity === "feature" || bus.allowed(sid(i));
     const tx = v => p.xlog ? (v > 0 ? Math.log10(v) : NaN) : v, ty = v => p.ylog ? (v > 0 ? Math.log10(v) : NaN) : v;
     const X = new Float32Array(n), Y = new Float32Array(n);
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -228,7 +239,7 @@
       grid = new Map(); const G = 8;
       c.globalAlpha = rel ? 0.18 : 0.85;
       for (let i = 0; i < n; i++) {
-        if (!isFinite(X[i]) || !isFinite(Y[i])) continue;
+        if (!isFinite(X[i]) || !isFinite(Y[i]) || !ok(i)) continue;
         const [qx, qy] = toPx(i, b); if (qx < b.x - 4 || qx > b.x + b.w + 4 || qy < b.y - 4 || qy > b.y + b.h + 4) continue;
         const key = ((qx / G) | 0) + "," + ((qy / G) | 0); let a = grid.get(key); if (!a) grid.set(key, a = []); a.push(i);
         if (rel && isSel(i)) { sel.push(i); continue; }
@@ -284,10 +295,10 @@
           if (i >= 0) selectIdx([i], ev.shiftKey ? "toggle" : "replace"); else if (!ev.shiftKey) bus.clear(); return;
         }
         const xa = Math.min(d.x0, d.x), xb = Math.max(d.x0, d.x), ya = Math.min(d.y0, d.y), yb = Math.max(d.y0, d.y), idx = [];
-        for (let i = 0; i < n; i++) { if (!isFinite(X[i]) || !isFinite(Y[i])) continue; const [qx, qy] = toPx(i, b); if (qx >= xa && qx <= xb && qy >= ya && qy <= yb) idx.push(i); }
+        for (let i = 0; i < n; i++) { if (!isFinite(X[i]) || !isFinite(Y[i]) || !ok(i)) continue; const [qx, qy] = toPx(i, b); if (qx >= xa && qx <= xb && qy >= ya && qy <= yb) idx.push(i); }
         selectIdx(idx, mode);
       } else if (d.kind === "lasso" && d.poly.length > 2) {
-        const idx = []; for (let i = 0; i < n; i++) { if (!isFinite(X[i]) || !isFinite(Y[i])) continue; const [qx, qy] = toPx(i, b); if (pointInPoly(qx, qy, d.poly)) idx.push(i); }
+        const idx = []; for (let i = 0; i < n; i++) { if (!isFinite(X[i]) || !isFinite(Y[i]) || !ok(i)) continue; const [qx, qy] = toPx(i, b); if (pointInPoly(qx, qy, d.poly)) idx.push(i); }
         selectIdx(idx, mode);
       } else draw();
     });
@@ -302,10 +313,10 @@
     c.addEventListener("dblclick", () => { view = Object.assign({}, home); if (home._fit) home._fit(); draw(); });
     modeButtons(head, [["box", "▭", "Box select (shift = add)"], ["lasso", "◌", "Lasso select (shift = add)"], ["pan", "✥", "Pan (wheel zooms, double-click resets)"]], st);
     legendFor(legend, p.color, bus, cat => {
-      const idx = []; for (let i = 0; i < n; i++) if (p.color.codes[i] === cat) idx.push(i); selectIdx(idx, "replace");
+      const idx = []; for (let i = 0; i < n; i++) if (p.color.codes[i] === cat && ok(i)) idx.push(i); selectIdx(idx, "replace");
     });
     bus.on(draw);
-    return { draw, resize: () => { cv.resize(); if (home._fit) home._fit(); draw(); }, canvas: () => c };
+    return { draw, resize: () => { cv.resize(); if (home._fit) home._fit(); draw(); }, canvas: () => c, filterable: p.entity !== "feature" };
   }
 
   function legendFor(legend, col, bus, onCat) {
@@ -354,6 +365,9 @@
     const rowY = (i, b) => b.y + (i - view.r0) / (view.r1 - view.r0) * b.h;
     const colSamples = j => p.agg && p.agg.col_members ? p.agg.col_members[j] : [p.col_ids[j]];
     const rowFeatures = i => p.row_members ? p.row_members[i] : [p.rows[i]];
+    const rowIsSample = p.row_entity === "sample";
+    const rowSelSet = () => rowIsSample ? bus.samples : bus.features;
+    const selectRows = (ids, mode) => rowIsSample ? bus.set(ids, undefined, mode) : bus.set(undefined, ids, mode);
     function draw() {
       const c = cv.ctx, b = box(); c.clearRect(0, 0, cv.w, H);
       c.imageSmoothingEnabled = false;
@@ -363,8 +377,12 @@
       // selection dimming
       if (bus.samples.size) { c.fillStyle = css("--vm-dim");
         for (let j = ja; j < jb; j++) if (!colSamples(j).some(s => bus.samples.has(s))) { const xa = colX(j, b); c.fillRect(xa, b.y, colX(j + 1, b) - xa, b.h); } }
-      if (bus.features.size) { c.fillStyle = css("--vm-dim");
-        for (let i = ia; i < ib; i++) if (!rowFeatures(i).some(f => bus.features.has(f))) { const ya = rowY(i, b); c.fillRect(b.x, ya, b.w, rowY(i + 1, b) - ya); } }
+      if (rowSelSet().size) { c.fillStyle = css("--vm-dim"); const RS = rowSelSet();
+        for (let i = ia; i < ib; i++) if (!rowFeatures(i).some(f => RS.has(f))) { const ya = rowY(i, b); c.fillRect(b.x, ya, b.w, rowY(i + 1, b) - ya); } }
+      if (bus.filter) { c.fillStyle = css("--vm-panel"); c.globalAlpha = 0.9;
+        for (let j = ja; j < jb; j++) if (!colSamples(j).some(s => bus.allowed(s))) { const xa = colX(j, b); c.fillRect(xa, b.y, colX(j + 1, b) - xa, b.h); }
+        if (rowIsSample) for (let i = ia; i < ib; i++) if (!bus.allowed(p.rows[i])) { const ya = rowY(i, b); c.fillRect(b.x, ya, b.w, rowY(i + 1, b) - ya); }
+        c.globalAlpha = 1; }
       // column tracks
       p.col_tracks.forEach((t, k) => { const yy = M.t - (nT - k) * (TH + 2) - (p.groups.length ? 0 : 0);
         for (let j = ja; j < jb; j++) { c.fillStyle = colorOf(t, j); const xa = colX(j, b); c.fillRect(xa, yy, Math.max(1, colX(j + 1, b) - xa), TH); }
@@ -381,7 +399,7 @@
       // row labels
       const rowPx = b.h / (view.r1 - view.r0);
       if (showRowLabels && rowPx >= 7) { c.font = Math.min(11, rowPx - 1) + "px " + css("--vm-font"); c.textAlign = "right"; c.textBaseline = "middle";
-        for (let i = ia; i < ib; i++) { const sel = rowFeatures(i).some(f => bus.features.has(f));
+        for (let i = ia; i < ib; i++) { const sel = rowFeatures(i).some(f => rowSelSet().has(f));
           c.fillStyle = sel ? css("--vm-sel") : css("--vm-fg"); let lab = p.rows[i]; if (lab.length > 26) lab = lab.slice(0, 25) + "…";
           c.fillText(lab, b.x - 4 - nRT * (TH + 2), (rowY(i, b) + rowY(i + 1, b)) / 2); } }
       c.strokeStyle = css("--vm-axis"); c.lineWidth = 1; c.strokeRect(b.x + .5, b.y + .5, b.w, b.h);
@@ -416,12 +434,12 @@
       const inMatrix = d.x0 >= b.x && d.x0 <= b.x + b.w && d.y0 >= b.y - nT * (TH + 2) && d.y0 <= b.y + b.h;
       const onLabels = d.x0 < b.x && d.y0 >= b.y && d.y0 <= b.y + b.h;
       if (Math.abs(d.x - d.x0) < 3 && Math.abs(d.y - d.y0) < 3) {
-        if (onLabels) { const i = rowAt(d.y0, b); if (i >= 0 && i < R) bus.set(undefined, rowFeatures(i), ev.shiftKey ? "toggle" : "replace"); return; }
+        if (onLabels) { const i = rowAt(d.y0, b); if (i >= 0 && i < R) selectRows(rowFeatures(i), ev.shiftKey ? "toggle" : "replace"); return; }
         if (inMatrix) { const j = colAt(d.x0, b); if (j >= 0 && j < C) bus.set(colSamples(j), undefined, ev.shiftKey ? "toggle" : "replace"); return; }
         draw(); return;
       }
       if (onLabels || d.alt) { let ia = rowAt(Math.min(d.y0, d.y), b), ib = rowAt(Math.max(d.y0, d.y), b); ia = Math.max(0, ia); ib = Math.min(R - 1, ib);
-        const F = []; for (let i = ia; i <= ib; i++) F.push(...rowFeatures(i)); bus.set(undefined, F, mode); return; }
+        const F = []; for (let i = ia; i <= ib; i++) F.push(...rowFeatures(i)); selectRows(F, mode); return; }
       let ja = colAt(Math.min(d.x0, d.x), b), jb = colAt(Math.max(d.x0, d.x), b); ja = Math.max(0, ja); jb = Math.min(C - 1, jb);
       const S = []; for (let j = ja; j <= jb; j++) S.push(...colSamples(j)); bus.set(S, undefined, mode); });
     c.addEventListener("mousemove", ev => { if (drag) return; const [mx, my] = pos(ev, c), b = box();
@@ -447,12 +465,12 @@
       legend.appendChild(el("span", {}, [(stat === "mean" ? p.value_label : "block " + stat) + ": " + fmt(st.lo),
         el("i", { class: "vm-ramp", style: `background:${rampCss(p.cmap)}` }), fmt(st.hi)]));
       [[1, "Missing (NA)"], [2, "Below detection"], [3, "Not assayed"]].forEach(([s, l]) => {
-        const rgb = STATE_RGB[s]; legend.appendChild(el("span", {}, [el("i", { style: `background:rgb(${rgb})` }), l])); });
+        if (rowIsSample) return; const rgb = STATE_RGB[s]; legend.appendChild(el("span", {}, [el("i", { style: `background:rgb(${rgb})` }), l])); });
       p.col_tracks.concat(p.row_tracks).forEach(t => { if (t.type === "categorical" && t.categories.length <= 14) legendFor(legend, t, bus, null); });
     }
     renderLegend();
     bus.on(draw);
-    return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c };
+    return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c, filterable: true };
   }
 
   // ========================================================== COMPOSITION
@@ -463,7 +481,7 @@
     const st = { mode: p.mode };
     const row = i => { const a = new Float32Array(T); for (let t = 0; t < T; t++) a[t] = p.matrix[i * T + t]; return a; };
     function mean(idx) { const a = new Float32Array(T); let k = 0;
-      idx.forEach(i => { if (!p.assayed[i]) return; k++; for (let t = 0; t < T; t++) { const v = p.matrix[i * T + t]; if (isFinite(v)) a[t] += v; } });
+      idx.forEach(i => { if (!p.assayed[i] || !bus.allowed(p.samples[i])) return; k++; for (let t = 0; t < T; t++) { const v = p.matrix[i * T + t]; if (isFinite(v)) a[t] += v; } });
       if (k) for (let t = 0; t < T; t++) a[t] /= k; return { v: a, n: k }; }
     let bars = [];
     function build() {
@@ -471,10 +489,10 @@
       if (st.mode === "group" && p.groups) {
         const cats = [...new Set(p.groups)].sort();
         cats.forEach(g => { const idx = []; p.groups.forEach((x, i) => x === g && idx.push(i)); const m = mean(idx);
-          bars.push({ label: g, sub: `n=${m.n}`, v: m.v, samples: idx.map(i => p.samples[i]), ok: m.n > 0 }); });
+          bars.push({ label: g, sub: `n=${m.n}`, v: m.v, samples: idx.map(i => p.samples[i]).filter(s => bus.allowed(s)), ok: m.n > 0 }); });
         if (bus.samples.size) { const idx = []; p.samples.forEach((s, i) => bus.samples.has(s) && idx.push(i)); const m = mean(idx);
           if (m.n) bars.push({ label: "Selection", sub: `n=${m.n}`, v: m.v, samples: [], ok: true, isSel: true }); }
-      } else p.samples.forEach((s, i) => bars.push({ label: s, v: row(i), samples: [s], ok: !!p.assayed[i] }));
+      } else p.samples.forEach((s, i) => bus.allowed(s) && bars.push({ label: s, v: row(i), samples: [s], ok: !!p.assayed[i] }));
     }
     const box = () => ({ x: M.l, y: M.t, w: cv.w - M.l - M.r, h: H - M.t - M.b });
     let hoverBar = -1, drag = null;
@@ -526,7 +544,7 @@
     if (p.groups) modeButtons(head, [["group", "Groups", "Mean per group (+ current selection)"], ["sample", "Samples", "One bar per sample"]], st, draw);
     p.taxa.forEach((t, k) => legend.appendChild(el("span", {}, [el("i", { style: `background:${p.colors[k]}` }), t])));
     bus.on(draw);
-    return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c };
+    return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c, filterable: true };
   }
 
   // ============================================================ DIVERSITY
@@ -539,7 +557,8 @@
     const pad = (hi - lo || 1) * 0.06, view = { x0: 0, x1: 1, y0: lo - pad, y1: hi + pad };
     const jit = new Float32Array(n); for (let i = 0; i < n; i++) { const h = Math.sin(i * 12.9898) * 43758.5453; jit[i] = (h - Math.floor(h) - 0.5) * 0.36; }
     const q = (a, f) => { const k = (a.length - 1) * f, b0 = Math.floor(k); return a[b0] + (a[Math.min(b0 + 1, a.length - 1)] - a[b0]) * (k - b0); };
-    const stats = cats.map((_, g) => { const a = []; for (let i = 0; i < n; i++) if (gi[i] === g && isFinite(p.values[i])) a.push(p.values[i]); a.sort((x, y) => x - y);
+    const okD = i => isFinite(p.values[i]) && bus.allowed(p.ids[i]);
+    const computeStats = () => cats.map((_, g) => { const a = []; for (let i = 0; i < n; i++) if (gi[i] === g && okD(i)) a.push(p.values[i]); a.sort((x, y) => x - y);
       if (!a.length) return null; const q1 = q(a, .25), q3 = q(a, .75), iqr = q3 - q1;
       return { q1, med: q(a, .5), q3, lo: a.find(v => v >= q1 - 1.5 * iqr), hi: [...a].reverse().find(v => v <= q3 + 1.5 * iqr), n: a.length }; });
     const box = () => ({ x: M.l, y: M.t, w: cv.w - M.l - M.r, h: H - M.t - M.b });
@@ -548,7 +567,7 @@
     function draw() {
       const c = cv.ctx, b = box(); c.clearRect(0, 0, cv.w, H);
       drawAxes(c, b, view, { ylabel: p.ylabel }); c.clearRect(b.x + 1, b.y + b.h + 1, b.w, M.b - 1);
-      const cw = b.w / cats.length;
+      const cw = b.w / cats.length, stats = computeStats();
       stats.forEach((s, g) => { if (!s) return; const cx = b.x + (g + .5) * cw, bw = Math.min(70, cw * .5);
         c.strokeStyle = css("--vm-fg"); c.lineWidth = 1;
         c.beginPath(); c.moveTo(cx, Y(s.lo, b)); c.lineTo(cx, Y(s.q1, b)); c.moveTo(cx, Y(s.q3, b)); c.lineTo(cx, Y(s.hi, b)); c.stroke();
@@ -556,23 +575,23 @@
         c.lineWidth = 2; c.beginPath(); c.moveTo(cx - bw / 2, Y(s.med, b)); c.lineTo(cx + bw / 2, Y(s.med, b)); c.stroke();
         c.fillStyle = css("--vm-fg"); c.font = "11px " + css("--vm-font"); c.textAlign = "center"; c.textBaseline = "top"; c.fillText(`${cats[g]} (n=${s.n})`, cx, b.y + b.h + 8); });
       const rel = bus.samples.size > 0;
-      for (const pass of [0, 1]) for (let i = 0; i < n; i++) { if (!isFinite(p.values[i])) continue; const sel = rel && bus.samples.has(p.ids[i]);
+      for (const pass of [0, 1]) for (let i = 0; i < n; i++) { if (!okD(i)) continue; const sel = rel && bus.samples.has(p.ids[i]);
         if ((pass === 1) !== sel) continue; c.globalAlpha = rel && !sel ? 0.2 : 0.9; c.fillStyle = p.colors[gi[i]];
         c.beginPath(); c.arc(X(i, b), Y(p.values[i], b), sel ? 3.6 : 2.8, 0, 6.2832); c.fill();
         if (sel) { c.strokeStyle = css("--vm-sel"); c.lineWidth = 1.2; c.stroke(); } }
       c.globalAlpha = 1;
       if (hover >= 0) { c.strokeStyle = css("--vm-fg"); c.beginPath(); c.arc(X(hover, b), Y(p.values[hover], b), 6, 0, 6.2832); c.stroke(); }
-      if (p.test) { c.fillStyle = css("--vm-muted"); c.textAlign = "right"; c.textBaseline = "top"; c.fillText(`${p.test.test}: p = ${fmt(p.test.pvalue)}`, b.x + b.w - 6, b.y + 4); }
+      if (p.test && !bus.filter) { c.fillStyle = css("--vm-muted"); c.textAlign = "right"; c.textBaseline = "top"; c.fillText(`${p.test.test}: p = ${fmt(p.test.pvalue)}`, b.x + b.w - 6, b.y + 4); }
       if (drag) { c.strokeStyle = css("--vm-sel"); c.setLineDash([4, 3]); c.strokeRect(drag.x0, drag.y0, drag.x - drag.x0, drag.y - drag.y0); c.setLineDash([]); }
     }
-    function near(mx, my) { const b = box(); let best = -1, bd = 49; for (let i = 0; i < n; i++) { if (!isFinite(p.values[i])) continue; const d = (X(i, b) - mx) ** 2 + (Y(p.values[i], b) - my) ** 2; if (d < bd) { bd = d; best = i; } } return best; }
+    function near(mx, my) { const b = box(); let best = -1, bd = 49; for (let i = 0; i < n; i++) { if (!okD(i)) continue; const d = (X(i, b) - mx) ** 2 + (Y(p.values[i], b) - my) ** 2; if (d < bd) { bd = d; best = i; } } return best; }
     const c = cv.c;
     c.addEventListener("mousedown", ev => { const [mx, my] = pos(ev, c); drag = { x0: mx, y0: my, x: mx, y: my, shift: ev.shiftKey }; });
     window.addEventListener("mousemove", ev => { if (!drag) return; const [mx, my] = pos(ev, c); drag.x = mx; drag.y = my; draw(); });
     window.addEventListener("mouseup", ev => { if (!drag) return; const d = drag; drag = null; const b = box();
       if (Math.abs(d.x - d.x0) < 3 && Math.abs(d.y - d.y0) < 3) { const i = near(d.x0, d.y0); if (i >= 0) bus.set([p.ids[i]], undefined, ev.shiftKey ? "toggle" : "replace"); else if (!ev.shiftKey) bus.clear(); return; }
       const xa = Math.min(d.x0, d.x), xb = Math.max(d.x0, d.x), ya = Math.min(d.y0, d.y), yb = Math.max(d.y0, d.y), S = [];
-      for (let i = 0; i < n; i++) { if (!isFinite(p.values[i])) continue; const qx = X(i, b), qy = Y(p.values[i], b); if (qx >= xa && qx <= xb && qy >= ya && qy <= yb) S.push(p.ids[i]); }
+      for (let i = 0; i < n; i++) { if (!okD(i)) continue; const qx = X(i, b), qy = Y(p.values[i], b); if (qx >= xa && qx <= xb && qy >= ya && qy <= yb) S.push(p.ids[i]); }
       bus.set(S, undefined, d.shift ? "add" : "replace"); });
     c.addEventListener("mousemove", ev => { if (drag) return; const [mx, my] = pos(ev, c), i = near(mx, my); if (i !== hover) { hover = i; draw(); }
       if (i < 0) { tip(ev, null); return; } const rows = [[p.ylabel, p.values[i]], ["group", p.groups[i]]]; for (const k in (p.hover || {})) rows.push([k, p.hover[k][i]]); tip(ev, tipTable(p.ids[i], rows)); });
@@ -580,7 +599,7 @@
     legendFor(legend, { type: "categorical", name: fig.spec.encoding.groupby || "group", categories: cats, colors: p.colors }, bus,
       k => bus.set(p.ids.filter((_, i) => gi[i] === k), undefined, "replace"));
     bus.on(draw);
-    return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c };
+    return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c, filterable: true };
   }
 
   // ======================================================= RANK ABUNDANCE
@@ -610,9 +629,103 @@
     return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c };
   }
 
+  // ================================================================ LINES
+  // Generic curves (rarefaction: one per sample; accumulation: one per group with a band).
+  function linesView(ctx0) {
+    const { fig, wrap, legend, bus } = ctx0, p = fig.payload, H = fig.spec.height || 420, M = { l: 62, r: 12, t: 8, b: 44 };
+    const cv = makeCanvas(wrap, H), S = p.series;
+    const tx = v => p.xlog ? (v > 0 ? Math.log10(v) : NaN) : v, ty = v => p.ylog ? (v > 0 ? Math.log10(v) : NaN) : v;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    S.forEach(s => { for (let k = 0; k < s.x.length; k++) { const a = tx(s.x[k]), b0 = ty(s.y[k]), hi = s.hi ? ty(s.hi[k]) : b0, lo = s.lo ? ty(s.lo[k]) : b0;
+      if (isFinite(a)) { x0 = Math.min(x0, a); x1 = Math.max(x1, a); } if (isFinite(lo)) y0 = Math.min(y0, lo); if (isFinite(hi)) y1 = Math.max(y1, hi); } });
+    if (!isFinite(x0)) { x0 = 0; x1 = 1; y0 = 0; y1 = 1; }
+    if (!p.ylog) y0 = Math.min(0, y0);
+    const view = { x0, x1: x1 + (x1 - x0) * 0.02, y0, y1: y1 + (y1 - y0) * 0.04 };
+    const box = () => ({ x: M.l, y: M.t, w: cv.w - M.l - M.r, h: H - M.t - M.b });
+    const PX = (v, b) => b.x + (tx(v) - view.x0) / (view.x1 - view.x0) * b.w, PY = (v, b) => b.y + b.h - (ty(v) - view.y0) / (view.y1 - view.y0) * b.h;
+    const visible = s => !p.filterable || s.samples.some(x => bus.allowed(x));
+    const isSel = s => s.samples.some(x => bus.samples.has(x));
+    let hov = null;
+    function draw() {
+      const c = cv.ctx, b = box(); c.clearRect(0, 0, cv.w, H);
+      drawAxes(c, b, view, { xlog: p.xlog, ylog: p.ylog, xlabel: p.xlabel, ylabel: p.ylabel });
+      c.save(); c.beginPath(); c.rect(b.x, b.y, b.w, b.h); c.clip();
+      const rel = bus.samples.size > 0, thin = S.length > 30;
+      const order = S.map((s, i) => i).sort((a, b2) => (rel ? (isSel(S[a]) - isSel(S[b2])) : 0));
+      for (const i of order) { const s = S[i]; if (!visible(s)) continue; const sel = rel && isSel(s);
+        if (s.lo && s.hi) { c.globalAlpha = 0.15; c.fillStyle = p.colors[i]; c.beginPath();
+          for (let k = 0; k < s.x.length; k++) { const X = PX(s.x[k], b), Y = PY(s.hi[k], b); k ? c.lineTo(X, Y) : c.moveTo(X, Y); }
+          for (let k = s.x.length - 1; k >= 0; k--) c.lineTo(PX(s.x[k], b), PY(s.lo[k], b)); c.closePath(); c.fill(); }
+        c.globalAlpha = rel ? (sel ? 1 : 0.12) : (thin ? 0.55 : 1);
+        c.strokeStyle = sel && thin ? css("--vm-sel") : p.colors[i]; c.lineWidth = sel ? 2.2 : thin ? 1 : 1.8; c.beginPath();
+        for (let k = 0; k < s.x.length; k++) { const X = PX(s.x[k], b), Y = PY(s.y[k], b); if (!isFinite(X) || !isFinite(Y)) continue; k ? c.lineTo(X, Y) : c.moveTo(X, Y); }
+        c.stroke(); }
+      c.globalAlpha = 1;
+      if (hov) { c.fillStyle = css("--vm-fg"); c.beginPath(); c.arc(PX(S[hov.s].x[hov.k], b), PY(S[hov.s].y[hov.k], b), 4, 0, 6.2832); c.fill(); }
+      c.restore();
+    }
+    function near(mx, my) { const b = box(); let best = null, bd = 100;
+      S.forEach((s, si) => { if (!visible(s)) return; for (let k = 0; k < s.x.length; k++) { const d = (PX(s.x[k], b) - mx) ** 2 + (PY(s.y[k], b) - my) ** 2; if (d < bd) { bd = d; best = { s: si, k }; } } });
+      return best; }
+    const c = cv.c;
+    c.addEventListener("mousemove", ev => { const [mx, my] = pos(ev, c); const h = near(mx, my); hov = h; draw();
+      if (!h) { tip(ev, null); return; } const s = S[h.s];
+      tip(ev, tipTable(s.name, [[p.xlabel, s.x[h.k]], [p.ylabel, s.y[h.k]], s.lo ? ["95% band", `${fmt(s.lo[h.k])} – ${fmt(s.hi[h.k])}`] : null,
+        s.samples.length > 1 ? ["samples", s.samples.length] : null])); });
+    c.addEventListener("mouseleave", () => { hov = null; tip(null, null); draw(); });
+    c.addEventListener("click", ev => { if (!hov) { if (!ev.shiftKey) bus.clear(); return; } bus.set(S[hov.s].samples, undefined, ev.shiftKey ? "toggle" : "replace"); });
+    if (p.legend) legendFor(legend, { type: "categorical", name: p.legend.name, categories: p.legend.categories, colors: p.legend.colors }, bus,
+      k => bus.set([].concat(...S.filter(s => s.category === k).map(s => s.samples)), undefined, "replace"));
+    bus.on(draw);
+    return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c, filterable: !!p.filterable };
+  }
+
+  // ================================================================ UPSET
+  function upsetView(ctx0) {
+    const { fig, wrap, bus } = ctx0, p = fig.payload, I = p.intersections, K = p.sets.length;
+    const H = fig.spec.height || 440, cv = makeCanvas(wrap, H);
+    const RH = 22, matH = K * RH, M = { l: 150, r: 10, t: 14, b: 10 };
+    const sets = I.map(it => new Set(it.sets));
+    let hov = -1;
+    const geo = () => { const w = cv.w - M.l - M.r, barH = H - M.t - M.b - matH - 8; return { x: M.l, w, colW: w / Math.max(I.length, 1), barTop: M.t, barH, matTop: M.t + barH + 8 }; };
+    function draw() {
+      const c = cv.ctx, g = geo(); c.clearRect(0, 0, cv.w, H);
+      const maxS = Math.max(1, ...I.map(i => i.size)), maxSet = Math.max(1, ...p.set_sizes);
+      c.font = "11px " + css("--vm-font");
+      c.strokeStyle = css("--vm-grid"); niceTicks(0, maxS, 4).forEach(v => { const y = g.barTop + g.barH - v / maxS * g.barH;
+        c.beginPath(); c.moveTo(g.x, y + .5); c.lineTo(g.x + g.w, y + .5); c.stroke(); c.fillStyle = css("--vm-muted"); c.textAlign = "right"; c.textBaseline = "middle"; c.fillText(fmt(v), g.x - 4, y); });
+      I.forEach((it, k) => { const cx = g.x + (k + .5) * g.colW, bw = Math.min(28, g.colW * .7), h = it.size / maxS * g.barH;
+        c.fillStyle = k === hov ? css("--vm-accent") : css("--vm-fg"); c.globalAlpha = bus.features.size ? 0.35 : 1;
+        c.fillRect(cx - bw / 2, g.barTop + g.barH - h, bw, h); c.globalAlpha = 1;
+        if (bus.features.size) { const ns = it.features.reduce((a, f) => a + bus.features.has(f), 0);
+          if (ns) { const hs = ns / maxS * g.barH; c.fillStyle = css("--vm-sel"); c.fillRect(cx - bw / 2, g.barTop + g.barH - hs, bw, hs); } }
+        c.fillStyle = css("--vm-muted"); c.textAlign = "center"; c.textBaseline = "bottom"; if (g.colW > 16) c.fillText(it.size, cx, g.barTop + g.barH - h - 2);
+        for (let s = 0; s < K; s++) { const y = g.matTop + (s + .5) * RH; c.fillStyle = sets[k].has(s) ? css("--vm-fg") : css("--vm-grid");
+          c.beginPath(); c.arc(cx, y, Math.min(6, g.colW * .3), 0, 6.2832); c.fill(); }
+        const ys = it.sets.slice().sort((a, b) => a - b); if (ys.length > 1) { c.strokeStyle = css("--vm-fg"); c.lineWidth = 2; c.beginPath();
+          c.moveTo(cx, g.matTop + (ys[0] + .5) * RH); c.lineTo(cx, g.matTop + (ys[ys.length - 1] + .5) * RH); c.stroke(); } });
+      p.sets.forEach((name, s) => { const y = g.matTop + (s + .5) * RH, w = p.set_sizes[s] / maxSet * (M.l - 70);
+        c.fillStyle = p.colors[s]; c.fillRect(M.l - 8 - w, y - 6, w, 12);
+        c.fillStyle = css("--vm-fg"); c.textAlign = "left"; c.textBaseline = "middle"; c.fillText(`${name} (${p.set_sizes[s]})`, 4, y); });
+      if (p.hidden) { c.fillStyle = css("--vm-muted"); c.textAlign = "right"; c.textBaseline = "top"; c.fillText(`+${p.hidden} features in smaller intersections`, g.x + g.w, 0); }
+    }
+    const at = mx => { const g = geo(), k = Math.floor((mx - g.x) / g.colW); return k >= 0 && k < I.length ? k : -1; };
+    const c = cv.c;
+    c.addEventListener("mousemove", ev => { const [mx] = pos(ev, c), k = at(mx); if (k !== hov) { hov = k; draw(); }
+      if (k < 0) { tip(ev, null); return; } const it = I[k];
+      tip(ev, tipTable(it.sets.map(s => p.sets[s]).join(" ∩ ") + (it.sets.length < K ? " only" : ""),
+        [["features", it.size], ["selected", it.features.filter(f => bus.features.has(f)).length], ["e.g.", it.features.slice(0, 3).join(", ")]])); });
+    c.addEventListener("mouseleave", () => { hov = -1; tip(null, null); draw(); });
+    c.addEventListener("click", ev => { const [mx] = pos(ev, c), k = at(mx); if (k < 0) { if (!ev.shiftKey) bus.clear(); return; }
+      bus.set(undefined, I[k].features, ev.shiftKey ? "add" : "replace"); });
+    bus.on(draw);
+    return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c, filterable: false };
+  }
+
   // ================================================================ PANELS
   const VIEWS = { heatmap: heatmapView, embedding: scatterView, prevalence: scatterView, modality_comparison: scatterView,
-    associations: scatterView, composition: compositionView, diversity: diversityView, rank_abundance: rankView };
+    associations: scatterView, composition: compositionView, diversity: diversityView, rank_abundance: rankView,
+    lines: linesView, upset: upsetView };
 
   function provenancePanel(fig) {
     const s = fig.spec, box = el("div", { class: "vm-prov" });
@@ -640,22 +753,141 @@
 
   function renderFigure(host, fig, bus) {
     const head = el("div", { class: "vm-phead" }, [el("div", { class: "vm-ptitle", text: fig.spec.title || fig.spec.view })]);
+    const badge = el("span", { class: "vm-badge", text: "not filtered", style: "display:none",
+      title: "Computed in Python over all samples; the sample filter does not apply to this view." });
     const tools = el("span", { class: "vm-tools", style: "display:inline-flex;gap:6px" });
-    head.appendChild(tools);
+    head.appendChild(badge); head.appendChild(tools);
     const wrap = el("div", { class: "vm-canvaswrap" }), legend = el("div", { class: "vm-legend" }), prov = provenancePanel(fig);
     host.appendChild(head); host.appendChild(wrap); host.appendChild(legend); host.appendChild(prov);
     const fn = VIEWS[fig.spec.view] || VM.views[fig.spec.view];
     if (!fn) { wrap.appendChild(el("p", { class: "vm-note", text: `No renderer registered for view "${fig.spec.view}".` })); return null; }
-    if (fig.spec.view === "heatmap" || (fig.spec.view === "composition" && fig.payload.mode === "sample")) host.classList.add("vm-wide");
+    if ((fig.spec.view === "heatmap" && fig.payload.row_entity !== "sample") || (fig.spec.view === "composition" && fig.payload.mode === "sample")) host.classList.add("vm-wide");
     const v = fn({ fig, wrap, head, legend, bus });
     tools.appendChild(el("button", { class: "vm-btn", text: "Methods", title: "Methods, provenance and Python code", onclick: () => prov.classList.toggle("vm-open") }));
     tools.appendChild(el("button", { class: "vm-btn", text: "PNG", title: "Download this view as PNG", onclick: () => {
       const cnv = v.canvas(); const a = el("a", { href: cnv.toDataURL("image/png"), download: (fig.spec.view || "figure") + ".png" }); document.body.appendChild(a); a.click(); a.remove(); } }));
+    bus.on(() => { badge.style.display = bus.filter && !v.filterable ? "" : "none"; });
+    v.wrap = wrap;
     v.draw();
     return v;
   }
 
-  function topbar(root, doc, bus, views) {
+  // ---------------------------------------------------------------- filter
+  // Builds sample filters from metadata and emits the equivalent data.query_samples(...) call.
+  const qname = n => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n) ? n : "`" + n + "`";
+  function makeFilter(doc, bus) {
+    const meta = doc.samples_meta;
+    if (!meta) return null;
+    const ids = meta.ids, cols = meta.columns, byName = {};
+    cols.forEach((c, k) => byName[c.name] = k);
+    let clauses = [];
+    const panel = el("div", { class: "vm-filter", style: "display:none" });
+    const active = cl => { const c = cols[cl.col]; return c.kind === "categorical" ? cl.cats.size < c.categories.length : (cl.lo !== null || cl.hi !== null); };
+    function test(cl, r) {
+      const c = cols[cl.col];
+      if (c.kind === "categorical") { const k = c.codes[r]; return k >= 0 && cl.cats.has(k); }
+      const v = c.values[r]; if (v === null || v === undefined || !isFinite(v)) return false;
+      return (cl.lo === null || v >= cl.lo) && (cl.hi === null || v <= cl.hi);
+    }
+    function query() {
+      return clauses.filter(active).map(cl => { const c = cols[cl.col], n = qname(c.name);
+        if (c.kind === "categorical") { const ks = [...cl.cats].sort((a, b) => a - b).map(k => c.pyreprs[k]);
+          return ks.length === 1 ? `${n} == ${ks[0]}` : `${n} in [${ks.join(", ")}]`; }
+        const parts = []; if (cl.lo !== null) parts.push(`${n} >= ${cl.lo}`); if (cl.hi !== null) parts.push(`${n} <= ${cl.hi}`); return parts.join(" and ");
+      }).join(" and ");
+    }
+    function state() { return clauses.map(cl => { const c = cols[cl.col];
+      return c.kind === "categorical" ? { column: c.name, values: [...cl.cats].map(k => c.categories[k]) } : { column: c.name, min: cl.lo, max: cl.hi }; }); }
+    function apply() {
+      const act = clauses.filter(active);
+      if (!act.length) { bus.setFilter(null, "", state()); render(); return; }
+      const keep = []; for (let r = 0; r < ids.length; r++) if (act.every(cl => test(cl, r))) keep.push(ids[r]);
+      bus.setFilter(keep, query(), state()); render();
+    }
+    function restore(st) {
+      clauses = (st || []).filter(s => s.column in byName).map(s => { const k = byName[s.column], c = cols[k];
+        if (c.kind === "categorical") return { col: k, cats: new Set((s.values || []).map(v => c.categories.indexOf(String(v))).filter(i => i >= 0)) };
+        return { col: k, lo: s.min ?? null, hi: s.max ?? null }; });
+      apply();
+    }
+    function addClause(k) { const c = cols[k];
+      clauses.push(c.kind === "categorical" ? { col: k, cats: new Set(c.categories.map((_, i) => i)) } : { col: k, lo: null, hi: null }); render(); }
+    function render() {
+      panel.innerHTML = "";
+      clauses.forEach((cl, ci) => {
+        const c = cols[cl.col], row = el("div", { class: "vm-frow" }, [el("b", { text: c.name })]);
+        if (c.kind === "categorical") {
+          const counts = new Array(c.categories.length).fill(0); c.codes.forEach(k => k >= 0 && counts[k]++);
+          c.categories.forEach((cat, k) => { const cb = el("input", { type: "checkbox" }); cb.checked = cl.cats.has(k);
+            cb.addEventListener("change", () => { cb.checked ? cl.cats.add(k) : cl.cats.delete(k); apply(); });
+            row.appendChild(el("label", { class: "vm-chip" }, [cb, ` ${cat} `, el("small", { text: `(${counts[k]})` })])); });
+          const nmiss = c.codes.filter(k => k < 0).length;
+          if (nmiss && active(cl)) row.appendChild(el("small", { class: "vm-note", text: `${nmiss} missing excluded` }));
+        } else {
+          const mk = (key, ph) => { const inp = el("input", { class: "vm-input vm-num", type: "number", step: "any", placeholder: ph });
+            if (cl[key] !== null) inp.value = cl[key];
+            inp.addEventListener("change", () => { cl[key] = inp.value === "" ? null : +inp.value; apply(); }); return inp; };
+          row.appendChild(mk("lo", "min " + fmt(c.min))); row.appendChild(el("span", { text: "to" })); row.appendChild(mk("hi", "max " + fmt(c.max)));
+        }
+        row.appendChild(el("button", { class: "vm-btn", text: "×", title: "Remove condition", onclick: () => { clauses.splice(ci, 1); apply(); } }));
+        panel.appendChild(row);
+      });
+      const used = new Set(clauses.map(c => c.col));
+      const add = el("select", { class: "vm-select", onchange: e => { if (e.target.value !== "") addClause(+e.target.value); } },
+        [el("option", { value: "", text: "+ Add condition…" })].concat(cols.map((c, k) => used.has(k) ? null : el("option", { value: k, text: `${c.name} (${c.kind === "categorical" ? c.categories.length + " values" : "numeric"})` }))));
+      const n = bus.filter ? bus.filter.size : ids.length, q = query();
+      const code = q ? `subset = data.query_samples(${JSON.stringify(q)})` : "subset = data";
+      panel.appendChild(el("div", { class: "vm-frow" }, [add,
+        el("span", { class: "vm-note", text: `${n.toLocaleString()} of ${ids.length.toLocaleString()} samples` }),
+        q ? el("code", { class: "vm-query", text: code }) : null,
+        q ? el("button", { class: "vm-btn", text: "Copy Python", onclick: () => navigator.clipboard && navigator.clipboard.writeText(code) }) : null,
+        clauses.length ? el("button", { class: "vm-btn", text: "Clear filter", onclick: () => { clauses = []; apply(); } }) : null]));
+    }
+    render();
+    return { panel, restore, render, toggle() { panel.style.display = panel.style.display === "none" ? "" : "none"; } };
+  }
+
+  // ------------------------------------------------- saved selections/bookmarks
+  function makeSaved(doc, bus, filt, opts) {
+    const key = "viromosaic:selections:" + (doc.key || doc.title);
+    let list = (opts.saved || doc.selections || []).map(s => Object.assign({}, s));
+    if (opts.persist !== false) {
+      try { const local = JSON.parse(localStorage.getItem(key) || "[]");
+        local.forEach(s => { const i = list.findIndex(x => x.name === s.name); i >= 0 ? (list[i] = s) : list.push(s); }); } catch (e) { /* storage unavailable */ }
+    }
+    const pick = el("select", { class: "vm-select", title: "Saved selections and bookmarks" });
+    const nameIn = el("input", { class: "vm-input", placeholder: "Name, then Enter", style: "display:none;width:150px" });
+    const del = el("button", { class: "vm-btn", text: "Delete", style: "display:none" });
+    function persist() {
+      if (opts.persist !== false) try { localStorage.setItem(key, JSON.stringify(list)); } catch (e) { /* ignore */ }
+      if (opts.onSaved) opts.onSaved(list.map(s => Object.assign({}, s)));
+    }
+    function render() {
+      pick.innerHTML = "";
+      pick.appendChild(el("option", { value: "", text: list.length ? `Saved (${list.length})…` : "No saved selections" }));
+      list.forEach((s, i) => pick.appendChild(el("option", { value: i,
+        text: `${s.name} · ${(s.samples || []).length}s/${(s.features || []).length}f${s.query ? " · filtered" : ""}` })));
+      del.style.display = "none";
+    }
+    pick.addEventListener("change", () => { const s = list[+pick.value]; if (!s) { del.style.display = "none"; return; }
+      if (filt) filt.restore(s.filter || []);
+      bus.set(s.samples || [], s.features || [], "replace"); del.style.display = ""; });
+    del.addEventListener("click", () => { const i = +pick.value; if (isNaN(i) || !list[i]) return; list.splice(i, 1); persist(); render(); });
+    const save = el("button", { class: "vm-btn", text: "Save", title: "Save the current selection and filter as a named bookmark",
+      onclick: () => { nameIn.style.display = ""; nameIn.value = ""; nameIn.focus(); } });
+    nameIn.addEventListener("keydown", ev => {
+      if (ev.key === "Escape") { nameIn.style.display = "none"; return; }
+      if (ev.key !== "Enter" || !nameIn.value.trim()) return;
+      const s = { name: nameIn.value.trim(), samples: [...bus.samples], features: [...bus.features], query: bus.filterQuery,
+        filter: bus.filterState, description: "", created: new Date().toISOString() };
+      const i = list.findIndex(x => x.name === s.name); i >= 0 ? (list[i] = s) : list.push(s);
+      nameIn.style.display = "none"; persist(); render(); pick.value = String(list.indexOf(s)); del.style.display = "";
+    });
+    render();
+    return { els: [save, nameIn, pick, del], all: () => list, set(l) { list = (l || []).map(s => Object.assign({}, s)); render(); } };
+  }
+
+  function topbar(root, doc, bus, filt, saved) {
     const stat = el("span", { class: "vm-selstat" });
     const undo = el("button", { class: "vm-btn", text: "Undo", onclick: () => bus.undo() });
     const redo = el("button", { class: "vm-btn", text: "Redo", onclick: () => bus.redo() });
@@ -665,46 +897,73 @@
       doc.figures.forEach(f => { const p = f.payload;
         (p.ids || []).forEach((id, i) => { if (String(id).toLowerCase().includes(q)) { if (p.entity === "sample") S.add(id); else if (p.entity === "feature") F.add(id); else if (p.entity === "pair") { S.add(p.sample_ids[i]); F.add(p.feature_ids[i]); } } });
         if (f.spec.view === "heatmap") { (p.col_ids || []).forEach(id => String(id).toLowerCase().includes(q) && S.add(id));
-          p.rows.forEach((r, i) => { if (String(r).toLowerCase().includes(q)) (p.row_members ? p.row_members[i] : [r]).forEach(x => F.add(x)); }); }
+          if (p.row_entity !== "sample") p.rows.forEach((r, i) => { if (String(r).toLowerCase().includes(q)) (p.row_members ? p.row_members[i] : [r]).forEach(x => F.add(x)); }); }
         if (p.hover) for (const k in p.hover) p.hover[k].forEach((v, i) => { if (v !== null && String(v).toLowerCase() === q && p.ids) { if (p.entity === "sample") S.add(p.ids[i]); else if (p.entity === "feature") F.add(p.ids[i]); } });
       });
       bus.set(S.size ? [...S] : undefined, F.size ? [...F] : undefined, ev.shiftKey ? "add" : "replace"); });
-    const selJson = () => JSON.stringify({ name: "selection", samples: [...bus.samples], features: [...bus.features], created: new Date().toISOString(), source: doc.title }, null, 2);
+    const exportJson = () => JSON.stringify([{ name: "current", samples: [...bus.samples], features: [...bus.features], query: bus.filterQuery,
+      filter: bus.filterState, description: "Exported from " + (doc.title || "VIROMOSAIC"), created: new Date().toISOString() }].concat(saved ? saved.all() : []), null, 2);
+    const fbtn = filt ? el("button", { class: "vm-btn", text: "Filter", title: "Filter samples by metadata", onclick: () => filt.toggle() }) : null;
     const bar = el("div", { class: "vm-topbar" }, [
-      el("span", { class: "vm-brand", html: `VIROMOSAIC<small>${esc(doc.title || "")}</small>` }), stat, search, undo, redo,
-      el("button", { class: "vm-btn", text: "Clear", onclick: () => bus.clear() }),
-      el("button", { class: "vm-btn", text: "Copy Python", title: "Python that reproduces this selection", onclick: () => {
-        const s = [...bus.samples], f = [...bus.features];
-        const code = `sel = data.save_selection("selection", samples=${pyList(s)}, features=${pyList(f)})\nsubset = data.subset(${s.length ? "samples=sel.samples" : ""}${s.length && f.length ? ", " : ""}${f.length ? "features=sel.features" : ""})`;
-        navigator.clipboard && navigator.clipboard.writeText(code); } }),
-      el("button", { class: "vm-btn", text: "Export", title: "Download selection (JSON, loadable with data.load_selection)", onclick: () => download("viromosaic_selection.json", selJson(), "application/json") })
-    ]);
-    root.insertBefore(bar, root.firstChild);
-    const upd = () => { stat.innerHTML = `Selected: <b>${bus.samples.size.toLocaleString()}</b> samples · <b>${bus.features.size.toLocaleString()}</b> features`;
-      undo.disabled = !bus.past.length; redo.disabled = !bus.future.length; };
+      el("span", { class: "vm-brand", html: `VIROMOSAIC<small>${esc(doc.title || "")}</small>` }), stat, search, fbtn, undo, redo,
+      el("button", { class: "vm-btn", text: "Clear", onclick: () => bus.clear() })].concat(saved ? saved.els : []).concat([
+      el("button", { class: "vm-btn", text: "Copy Python", title: "Python that reproduces this filter and selection", onclick: () => {
+        const s = [...bus.samples], f = [...bus.features], lines = [];
+        lines.push(bus.filterQuery ? `subset = data.query_samples(${JSON.stringify(bus.filterQuery)})` : "subset = data");
+        if (s.length || f.length) { lines.push(`sel = subset.save_selection("selection", samples=${pyList(s)}, features=${pyList(f)})`);
+          lines.push(`subset = subset.subset(${s.length ? "samples=sel.samples" : ""}${s.length && f.length ? ", " : ""}${f.length ? "features=sel.features" : ""})`); }
+        navigator.clipboard && navigator.clipboard.writeText(lines.join("\n")); } }),
+      el("button", { class: "vm-btn", text: "Export", title: "Download current + saved selections (JSON; data.load_selection reads it)",
+        onclick: () => download("viromosaic_selections.json", exportJson(), "application/json") })
+    ]));
+    const host = el("div", { class: "vm-top" }, [bar, filt ? filt.panel : null]);
+    root.insertBefore(host, root.firstChild);
+    const upd = () => { const fl = bus.filter ? ` · filter: <b>${bus.filter.size.toLocaleString()}</b> samples` : "";
+      stat.innerHTML = `Selected: <b>${bus.samples.size.toLocaleString()}</b> samples · <b>${bus.features.size.toLocaleString()}</b> features${fl}`;
+      undo.disabled = !bus.past.length; redo.disabled = !bus.future.length; if (fbtn) fbtn.setAttribute("aria-pressed", String(!!bus.filter)); };
     bus.on(upd); upd();
-    document.addEventListener("keydown", ev => { if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "z" && ev.target.tagName !== "INPUT") { ev.preventDefault(); ev.shiftKey ? bus.redo() : bus.undo(); }
+    document.addEventListener("keydown", ev => {
+      const a = document.activeElement; if (!(a === document.body || root.contains(a))) return;
+      if (["INPUT", "SELECT", "TEXTAREA"].includes(ev.target.tagName)) return;
+      if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "z") { ev.preventDefault(); ev.shiftKey ? bus.redo() : bus.undo(); }
       if (ev.key === "Escape") bus.clear(); });
   }
 
   const VM = {
-    version: "0.1",
+    version: "0.2",
     views: {},
     registerView(name, fn) { this.views[name] = fn; },
     decode, Bus,
-    mount(root, rawDoc) {
+    /* mount(root, doc, opts): opts.persist (localStorage bookmarks, default true),
+       opts.saved (initial saved selections), opts.onSaved(list), opts.layout. Returns the app. */
+    mount(root, rawDoc, opts) {
+      opts = opts || {};
       const doc = decode(rawDoc), bus = new Bus(), views = [];
+      root.classList.add("vm-root");
+      if (!root.querySelector("[data-vm-fig]")) {
+        root.appendChild(el("main", { class: "vm-" + (opts.layout || doc.layout || "grid") },
+          doc.figures.map((_, i) => el("section", { class: "vm-panel", "data-vm-fig": i }))));
+      }
       root.querySelectorAll("[data-vm-fig]").forEach(host => {
         const fig = doc.figures[+host.getAttribute("data-vm-fig")];
         if (fig) { const v = renderFigure(host, fig, bus); if (v) views.push(v); }
       });
-      if (doc.layout !== "single" || doc.figures.length > 1) topbar(root, doc, bus, views);
+      const filt = makeFilter(doc, bus);
+      const saved = (doc.samples_meta || doc.selections || opts.saved) ? makeSaved(doc, bus, filt, opts) : null;
+      if (doc.layout !== "single" || doc.figures.length > 1) topbar(root, doc, bus, filt, saved);
       else { const s = el("span", { class: "vm-selstat", style: "display:block;margin:6px 0" }); root.insertBefore(s, root.firstChild);
         bus.on(() => s.innerHTML = `Selected: <b>${bus.samples.size}</b> samples · <b>${bus.features.size}</b> features`); bus.emit(); }
-      let t = null; window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => views.forEach(v => v.resize()), 120); });
+      const widths = new Map();
+      const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(entries => entries.forEach(e => {
+        const v = views.find(x => x.wrap === e.target), w = Math.round(e.contentRect.width);
+        if (v && w > 0 && widths.get(v) !== w) { const first = !widths.has(v); widths.set(v, w); if (!first || w !== Math.round(v.canvas().clientWidth)) v.resize(); } })) : null;
+      if (ro) views.forEach(v => ro.observe(v.wrap));
+      else { let t = null; window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => views.forEach(v => v.resize()), 120); }); }
       if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => views.forEach(v => v.draw()));
-      VM.bus = bus; VM.doc = doc;
-      return bus;
+      const app = { bus, views, doc, filter: filt, saved,
+        setSaved: l => saved && saved.set(l), destroy: () => { if (ro) ro.disconnect(); } };
+      VM.app = app; VM.bus = bus; VM.doc = doc;
+      return app;
     }
   };
   global.VM = VM;

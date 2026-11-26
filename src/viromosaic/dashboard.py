@@ -39,7 +39,7 @@ class Dashboard:
         return [f for _, f in sorted(self._items, key=lambda t: t[0])]
 
     def to_html(self) -> str:
-        return html_document(self.figures, title=self.title, layout="grid")
+        return html_document(self.figures, title=self.title, layout="grid", data=self.data)
 
     def save(self, path) -> Path:
         path = Path(path)
@@ -93,6 +93,8 @@ def default_views(data: MosaicData, groupby: str | None = None, modality: str | 
             rank = "family" if "family" in data.taxonomy_ranks else data.taxonomy_ranks[-1]
             figs.append(pl.composition(data, modality=mod.name, rank=rank, groupby=groupby))
         figs.append(pl.prevalence(data, modality=mod.name))
+        if groupby and data.obs_table()[groupby].nunique() <= 8:
+            figs.append(pl.upset(data, modality=mod.name, groupby=groupby, min_samples=2))
         figs.append(pl.heatmap(data, modality=mod.name, groupby=groupby, top_features=min(200, mod.shape[1])))
     else:
         figs.append(pl.heatmap(data, modality=mod.name, groupby=groupby))
@@ -115,7 +117,7 @@ def explore(data: MosaicData, *, views: list[Figure] | None = None, groupby: str
         d = Path(tempfile.mkdtemp(prefix="viromosaic_"))
         output = d / "index.html"
     output = Path(output)
-    output.write_text(html_document(figs, title=title, layout="grid"), encoding="utf-8")
+    output.write_text(html_document(figs, title=title, layout="grid", data=data), encoding="utf-8")
     if serve:
         serve_directory(output.parent, host=host, port=port, open_path=output.name if open_browser else None)
     elif open_browser:

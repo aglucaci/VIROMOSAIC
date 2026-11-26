@@ -101,6 +101,10 @@ def create(data: MosaicData, *, sections=SECTIONS, output="viromosaic_report.htm
                              "richness comparisons should be depth-controlled (e.g. rarefaction or modelling)."))
         else:
             parts.append("<p class='vm-note'>No <code>sequencing_depth</code> column; depth-dependence not assessed.</p>")
+        if mod.measurement in ("read_count", "count"):
+            parts.append(fig(pl.rarefaction(data, modality=mod.name, color=groupby),
+                             "Rarefaction: expected richness when each sample is subsampled to a given read depth. "
+                             "Curves still rising at full depth indicate unsaturated viral diversity."))
         val = data.validate()
         if val.warnings or val.errors:
             parts.append("<ul>" + "".join(f"<li>{_esc(m)}</li>" for m in val.errors + val.warnings) + "</ul>")
@@ -126,6 +130,9 @@ def create(data: MosaicData, *, sections=SECTIONS, output="viromosaic_report.htm
         parts.append(fig(pl.diversity(data, metric="richness", groupby=groupby, modality=mod.name),
                          "Observed richness (number of detected features)."))
         parts.append("</div>")
+        parts.append(fig(pl.accumulation(data, modality=mod.name, groupby=groupby),
+                         "Feature accumulation: distinct viral features discovered as samples are added in random "
+                         "order (mean and 95% band over 100 permutations)."))
 
     if "composition" in sections and data.taxonomy_ranks:
         rk = rank or ("family" if "family" in data.taxonomy_ranks else data.taxonomy_ranks[-1])
@@ -136,6 +143,10 @@ def create(data: MosaicData, *, sections=SECTIONS, output="viromosaic_report.htm
         parts.append(fig(pl.heatmap(data, modality=mod.name, groupby=groupby, top_features=min(150, mod.shape[1])),
                          "Most abundant viral features across samples (rows and columns clustered within groups). "
                          "Grey: missing; beige: below detection; white: not assayed."))
+        if groupby and data.obs_table()[groupby].nunique() <= 8:
+            parts.append(fig(pl.upset(data, modality=mod.name, groupby=groupby, min_samples=2),
+                             f"Viral features shared between and unique to each {groupby} (detected in ≥ 2 samples; "
+                             "exclusive intersections). Click a bar to select its features in every figure."))
 
     if "community" in sections and mod.is_viral and data.n_samples >= 3:
         parts.append("<h2>6. Community structure</h2>")
@@ -152,6 +163,9 @@ def create(data: MosaicData, *, sections=SECTIONS, output="viromosaic_report.htm
             except Exception as e:  # pragma: no cover
                 cap += f" (PERMANOVA not computed: {e})"
         parts.append(fig(pl.embedding(data, basis="pcoa", color=groupby), cap))
+        if data.n_samples <= 1500:
+            parts.append(fig(pl.beta_matrix(data, groupby=groupby),
+                             "Pairwise dissimilarities, grouped and clustered (average linkage)."))
 
     if "multiomics" in sections:
         others = [n for n, m in data.modalities.items() if n != mod.name]
@@ -193,6 +207,6 @@ def create(data: MosaicData, *, sections=SECTIONS, output="viromosaic_report.htm
         parts.append("<h3>Software</h3>" + _table(sw))
     parts.append("</div>")
     out = Path(output)
-    out.write_text(html_document(figs, title=title, body="".join(parts), layout="report"), encoding="utf-8")
+    out.write_text(html_document(figs, title=title, body="".join(parts), layout="report", data=data), encoding="utf-8")
     data.provenance.record("report.create", {"sections": sections, "output": str(out), "groupby": groupby})
     return out

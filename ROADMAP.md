@@ -13,11 +13,12 @@ Estimates are illustrative, not commitments.
 - [x] Multiscale block aggregation retaining max/prevalence/missingness
 - [x] Interactive HTML reports, `.vmz` workspaces, CLI, plugin registry
 
-## v0.2 — interactive exploration
-- [ ] anywidget notebook explorer with two-way selection sync (`viewer.selection.samples`)
-- [ ] In-browser filtering (metadata queries) emitting `data.query_samples(...)` code
-- [ ] Named, persisted selections and bookmarks inside the explorer
-- [ ] UpSet, accumulation and rarefaction curves; beta-diversity matrix view
+## v0.2 — interactive exploration (in progress, 0.2.0.dev0)
+- [x] anywidget notebook explorer with two-way selection sync (`viewer.selection.samples`)
+- [x] In-browser filtering (metadata queries) emitting `data.query_samples(...)` code
+- [x] Named, persisted selections and bookmarks inside the explorer
+- [x] UpSet, accumulation and rarefaction curves; beta-diversity matrix view
+- [ ] Verify the widget in JupyterLab, Notebook 7 and VS Code (so far tested only against a simulated widget model)
 
 ## v0.3 — scale and multimodal
 - [ ] TypeScript/Vite monorepo (`packages/core`, `charts`, `explorer`) and `@viromosaic/*` JS SDK

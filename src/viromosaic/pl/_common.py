@@ -115,3 +115,45 @@ def provenance_rows(**kw) -> list[dict]:
 def clean_kwargs(kw: dict) -> dict:
     return {k: (list(v) if isinstance(v, tuple) else v) for k, v in kw.items()
             if k != "data" and v is not None and not k.startswith("_")}
+
+
+def samples_meta(data, max_categories: int = 60) -> dict:
+    """Sample metadata for in-browser filtering. Categorical columns carry the Python
+    literal of each category so the browser can emit an exact ``data.query_samples`` call."""
+    obs = data.obs_table()
+    cols = []
+    for name in obs.columns:
+        s = obs[name]
+        if pd.api.types.is_datetime64_any_dtype(s):
+            continue
+        if pd.api.types.is_bool_dtype(s) or not pd.api.types.is_numeric_dtype(s):
+            vals = s.where(s.notna(), None)
+            uniq = [v for v in pd.unique(vals.dropna())]
+            if not (1 < len(uniq) <= max_categories) or len(uniq) == len(s):
+                continue
+            try:
+                uniq = sorted(uniq)
+            except TypeError:
+                uniq = sorted(uniq, key=str)
+            lookup = {v: i for i, v in enumerate(uniq)}
+            codes = np.array([lookup.get(v, -1) if v is not None else -1 for v in vals], dtype=np.int32)
+            cols.append({"name": str(name), "kind": "categorical", "categories": [str(u) for u in uniq],
+                         "pyreprs": [repr(u.item() if hasattr(u, "item") else u) for u in uniq], "codes": codes})
+        else:
+            v = pd.to_numeric(s, errors="coerce")
+            if v.nunique() < 2:
+                continue
+            fin = v.dropna()
+            cols.append({"name": str(name), "kind": "numeric",
+                         "values": [None if pd.isna(x) else float(x) for x in v.tolist()],
+                         "min": float(fin.min()), "max": float(fin.max())})
+    return {"ids": [str(i) for i in obs.index], "columns": cols}
+
+
+def document_extras(data) -> dict:
+    """Doc-level data shared by every page built from a dataset."""
+    import hashlib
+
+    key = hashlib.sha1("\n".join(map(str, data.samples.index)).encode()).hexdigest()[:16]
+    return {"key": key, "samples_meta": samples_meta(data),
+            "selections": [s.to_dict() for s in data.selections.values()]}

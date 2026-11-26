@@ -226,7 +226,7 @@ def read_workspace(path) -> MosaicData:
             data.annotations = pd.read_csv(io.BytesIO(store.read("annotations/annotations.tsv")), sep="\t")
         if store.exists("selections.json"):
             for s in json.loads(store.read("selections.json")):
-                data.selections[s["name"]] = Selection(**s)
+                data.selections[s["name"]] = Selection.from_dict(s)
         if store.exists("provenance.json"):
             data.provenance = Provenance(json.loads(store.read("provenance.json")))
         if store.exists("visualization_settings.json"):

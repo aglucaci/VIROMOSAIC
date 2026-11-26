@@ -6,7 +6,7 @@ VIROMOSAIC takes the output of any viral discovery pipeline (an abundance matrix
 metadata you have), attaches arbitrary extra data layers, and produces linked, interactive
 views and publication figures. It does not depend on any particular upstream pipeline.
 
-> Status: **0.1.0.dev0, pre-alpha.** The Python core, data model, analyses, static export,
+> Status: **0.2.0.dev0, pre-alpha.** The Python core, data model, analyses, static export,
 > linked HTML explorer, reports and CLI work and are tested. Several parts of the design are
 > not built yet; see [ROADMAP.md](ROADMAP.md).
 
@@ -15,6 +15,7 @@ views and publication figures. It does not depend on any particular upstream pip
 ```bash
 pip install -e ".[dev]"          # core: numpy, scipy, pandas, matplotlib
 pip install -e ".[parquet,umap]" # optional: Parquet tables in workspaces, UMAP
+pip install -e ".[notebook]"     # optional: Jupyter widget (anywidget)
 ```
 
 No Node.js, no network access and no cloud service are needed. The interactive renderer is a
@@ -52,6 +53,9 @@ res = vm.stats.association(data, x_modality="viral_dna", y_modality="proteomics"
                            x_layer="relative_abundance", adjust="fdr_bh", min_pairs=30)
 vm.pl.associations(res)
 
+vm.pl.rarefaction(data, color="site"); vm.pl.accumulation(data, groupby="site")
+vm.pl.upset(data, groupby="site", min_samples=2); vm.pl.beta_matrix(data, groupby="site")
+
 vm.explore(data)                                         # linked multi-view explorer
 vm.report.create(data, output="report.html")             # interactive, self-documenting report
 data.write("study.vmz")
@@ -59,6 +63,29 @@ data.write("study.vmz")
 
 Try it without data: `viromosaic demo -o demo.vmz && viromosaic explore demo.vmz`
 (`vm.datasets.synthetic()` produces clearly labelled synthetic data with planted structure).
+
+## Exploring: filters, selections, bookmarks, notebooks
+
+Pages built from a dataset (`vm.explore`, `vm.Dashboard`, `vm.report.create`) include:
+
+- **Filter**: build sample filters from metadata (category checkboxes, numeric ranges). Every
+  sample-level view updates. Views computed in Python over all samples are badged *not
+  filtered*. The page shows the exact equivalent, e.g.
+  `data.query_samples("site in ['gut', 'oral'] and sequencing_depth >= 2000000")`.
+- **Selections**: click, box, lasso, legend or UpSet-bar selections link across all views.
+  **Save** stores a named bookmark (selection + filter) in the browser. **Export** writes
+  JSON that `data.load_selection("file.json")` reads, and `data.apply_selection(name)`
+  re-applies it.
+- **Notebook** (`pip install "viromosaic[notebook]"`):
+
+```python
+viewer = vm.widgets.Explorer(data, views=["embedding", "heatmap", "taxonomy", "upset"])
+viewer                              # interact
+viewer.selection.samples            # selection, back in Python
+viewer.select(samples=[...])        # or push one from Python
+viewer.subset()                     # filter + selection applied
+viewer.save_selection("core")       # also appears in the widget's Saved list
+```
 
 ## Design principles in the current code
 
@@ -87,9 +114,10 @@ Try it without data: `viromosaic demo -o demo.vmz && viromosaic explore demo.vmz
 | `vm.read`, `vm.io` | generic CSV/TSV/Excel/Parquet, FASTA, GFF3 and Newick readers; `.vmz` workspaces (zip or directory) |
 | `vm.MosaicData` | samples, participants, features, modalities, embeddings, distances, phylogenies, associations, selections, provenance |
 | `vm.pp` | `filter_features`, `normalize` (relative abundance, CPM, TPM, log1p, CLR), `detection_threshold` |
-| `vm.tl` | alpha and beta diversity (pairwise-complete when cells are missing), PCoA, PCA, UMAP, prevalence with Wilson CIs, `block_summary` |
+| `vm.tl` | alpha and beta diversity (pairwise-complete when cells are missing), PCoA, PCA, UMAP, prevalence with Wilson CIs, exact rarefaction, accumulation, feature sets / intersections, `block_summary` |
 | `vm.stats` | Spearman/Pearson associations with n, CI, BH/Bonferroni q; group comparisons; PERMANOVA |
-| `vm.pl` | `heatmap`, `embedding`, `scatter`, `composition`, `diversity`, `prevalence`, `rank_abundance`, `modality_comparison`, `associations`, `custom` |
+| `vm.pl` | `heatmap`, `embedding`, `scatter`, `composition`, `diversity`, `prevalence`, `rank_abundance`, `rarefaction`, `accumulation`, `upset`, `beta_matrix`, `modality_comparison`, `associations`, `custom` |
+| `vm.widgets` | `Explorer` Jupyter widget (anywidget) with two-way selection, filter and bookmark sync |
 | `vm.Dashboard`, `vm.explore` | linked multi-view pages; optional loopback HTTP server |
 | `vm.report` | single-file interactive HTML report with methods, software versions and checksums |
 | `vm.plugins` | register visualizations (Python builder + JS renderer + static renderer) and data adapters |
@@ -113,8 +141,9 @@ python -m pytest
   10⁴ samples × 10⁵ features will not fit in memory yet.
 - HTML outputs embed their data. Do not share them for controlled-access datasets.
   `serve` binds to 127.0.0.1 by default and warns if you bind elsewhere.
-- No phylogeny, genome, spatial or temporal views yet, and no anywidget notebook widget
-  (figures display in Jupyter as HTML).
+- No phylogeny, genome, spatial or temporal views yet.
+- The notebook widget has been tested against a simulated widget model, not yet inside a
+  real JupyterLab/VS Code frontend.
 
 ## License
 
