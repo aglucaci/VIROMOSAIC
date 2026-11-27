@@ -8,7 +8,9 @@ Layout::
                        var.(parquet|tsv), states.npz, layers/<layer>.npz}
     embeddings/<name>.tsv     distances/<name>.tsv     phylogenies/<name>.nwk
     associations/<name>.tsv   genomes/genomes.fasta    annotations/annotations.tsv
-    selections.json           provenance.json          visualization_settings.json
+    alignments/<name>.{fasta,json}                       genomics/{variants,coverage}.tsv
+    selection/<name>/{meta.json, sites.tsv, branches.tsv}
+    selections.json           provenance.json          visualization_settings.json      uns.json
 """
 from __future__ import annotations
 
@@ -195,6 +197,10 @@ def read_workspace(path) -> MosaicData:
         manifest = json.loads(store.read("manifest.json"))
         if manifest.get("format") != "viromosaic-workspace":
             raise ValueError(f"{path} is not a VIROMOSAIC workspace")
+        major = str(manifest.get("schema_version", "1.0")).split(".")[0]
+        if major != SCHEMA_VERSION.split(".")[0]:
+            raise ValueError(f"{path} uses workspace format {manifest.get('schema_version')}, but this VIROMOSAIC "
+                             f"({__version__}) reads format {SCHEMA_VERSION.split('.')[0]}.x; upgrade VIROMOSAIC to read it")
         fmt = manifest["table_format"]
         data = MosaicData()
         for t in manifest.get("tables", []):

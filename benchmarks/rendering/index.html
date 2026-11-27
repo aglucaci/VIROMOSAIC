@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VIROMOSAIC rendering benchmark</title>
+<link rel="stylesheet" href="../../src/viromosaic/_assets/viromosaic.css">
+<style>body{margin:0;background:var(--vm-bg)} #stage{width:900px;max-width:100%} pre{font-size:12px}</style>
+</head><body class="vm-page"><div id="vm-app" class="vm-root" style="padding:12px">
+<h2>VIROMOSAIC rendering benchmark</h2>
+<p class="vm-note">Synthetic payloads. For each view/renderer/size: time of the first draw, then 60 frames of
+continuous wheel-zoom (one event per animation frame). <b>script ms</b> = JavaScript time to handle one zoom step
+(for WebGL this excludes GPU work, which deck.gl schedules on its own frame); <b>frame ms</b> = interval between
+display frames, which also depends on the browser/compositor. Run with the window visible.</p>
+<button class="vm-btn" id="run">Run</button> <button class="vm-btn" id="dl" disabled>Download rendering.json</button>
+<pre id="log"></pre>
+<section class="vm-panel" id="stage"></section>
+<div id="filter-host" style="display:none"></div>
+</div>
+<script src="../../src/viromosaic/_assets/viromosaic.js"></script>
+<script src="../../src/viromosaic/_assets/viromosaic-gl.js"></script>
+<script>
+(async function () {
+  const log = m => { document.getElementById("log").textContent += m + "\n"; };
+  const raf = () => new Promise(r => requestAnimationFrame(r));
+  const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
+  function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+  function scatterFig(n, renderer) {
+    const r = rng(n), x = new Float32Array(n), y = new Float32Array(n), codes = new Uint8Array(n), ids = new Array(n);
+    for (let i = 0; i < n; i++) { const g = Math.floor(r() * 4); x[i] = (r() + r() + r() - 1.5) + g; y[i] = (r() + r() + r() - 1.5) * (g + 1); codes[i] = g; ids[i] = "s" + i; }
+    return { spec: { view: "embedding", title: `scatter ${n}`, height: 460, renderer, encoding: {} },
+             payload: { entity: "sample", ids, x, y, xlabel: "x", ylabel: "y",
+                        color: { type: "categorical", name: "g", categories: ["A", "B", "C", "D"], colors: ["#0072B2", "#E69F00", "#009E73", "#CC79A7"], codes, missing_color: "#eee" }, hover: {} } };
+  }
+  function heatFig(R, C) {
+    const r = rng(R * C), v = new Float32Array(R * C), s = new Uint8Array(R * C);
+    for (let i = 0; i < R * C; i++) { v[i] = r() < 0.2 ? r() * 3 : 0; if (r() < 0.01) s[i] = 1; }
+    return { spec: { view: "heatmap", title: `heatmap ${R}×${C}`, height: 520, encoding: {} },
+             payload: { rows: Array.from({ length: R }, (_, i) => "f" + i), row_entity: "feature", row_members: null,
+                        cols: Array.from({ length: C }, (_, i) => "s" + i), col_ids: Array.from({ length: C }, (_, i) => "s" + i),
+                        values: v, states: s, vmin: 0, vmax: 3, cmap: "viridis", value_label: "v", agg: null,
+                        col_tracks: [], row_tracks: [], groups: [], state_legend: [] } };
+  }
+  async function bench(fig, n) {
+    const stage = document.getElementById("stage"); stage.innerHTML = "";
+    const bus = new VM.Bus();
+    const doc = { title: "bench", layout: "single", figures: [fig] };
+    const t0 = performance.now();
+    const host = document.createElement("section"); host.className = "vm-panel"; host.setAttribute("data-vm-fig", "0"); stage.appendChild(host);
+    const app = VM.mount(stage, doc);
+    await raf(); await raf();
+    const first = performance.now() - t0;
+    const cv = stage.querySelector(".vm-canvaswrap canvas") || stage.querySelector("canvas");
+    const target = stage.querySelector(".vm-canvaswrap");
+    const rect = target.getBoundingClientRect();
+    const frames = [], script = []; let last = performance.now();
+    for (let k = 0; k < 60; k++) {
+      const ev = new WheelEvent("wheel", { deltaY: k < 30 ? -60 : 60, clientX: rect.left + rect.width * 0.5, clientY: rect.top + rect.height * 0.5, bubbles: true, cancelable: true });
+      const t = performance.now(); (cv || target).dispatchEvent(ev); script.push(performance.now() - t);
+      await raf(); const now = performance.now(); frames.push(now - last); last = now;
+    }
+    void bus; void app;
+    const med = pct(frames, 0.5);
+    return { view: fig.spec.view, renderer: fig.spec.renderer || "canvas", n, first_draw_ms: +first.toFixed(1),
+             script_ms_median: +pct(script, 0.5).toFixed(2), script_ms_p95: +pct(script, 0.95).toFixed(2),
+             frame_ms_median: +med.toFixed(2), frame_ms_p95: +pct(frames, 0.95).toFixed(2), fps_median: +(1000 / med).toFixed(1) };
+  }
+  async function filterCheck() {
+    let data; try { data = await (await fetch("filter_doc.json")).json(); } catch (e) { return null; }
+    const host = document.getElementById("filter-host");
+    const app = VM.mount(host, data.doc, { persist: false });
+    let mismatches = 0;
+    for (const c of data.cases) {
+      app.filter.restore(c.state);
+      const got = app.bus.filter ? [...app.bus.filter] : data.doc.samples_meta.ids;
+      const a = new Set(got), b = new Set(c.expected);
+      if (a.size !== b.size || [...a].some(x => !b.has(x))) mismatches++;
+    }
+    return { n_filters: data.cases.length, mismatches };
+  }
+  let out = null;
+  document.getElementById("run").onclick = async () => {
+    const results = [];
+    const idle = []; let tl = performance.now();
+    for (let k = 0; k < 30; k++) { await raf(); const now = performance.now(); idle.push(now - tl); tl = now; }
+    const baseline_frame_ms = +pct(idle, 0.5).toFixed(2);
+    log(`idle frame baseline ${baseline_frame_ms} ms (${(1000 / baseline_frame_ms).toFixed(0)} fps cap), visibility ${document.visibilityState}`);
+    const sizes = [1e3, 1e4, 1e5, 1e6];
+    for (const n of sizes) for (const r of ["canvas", "webgl"]) {
+      if (r === "canvas" && n > 2e5) continue;
+      const row = await bench(scatterFig(n, r), n); results.push(row); log(JSON.stringify(row));
+    }
+    for (const [R, C] of [[200, 1000], [800, 3000]]) { const row = await bench(heatFig(R, C), R * C); results.push(row); log(JSON.stringify(row)); }
+    const filter_equivalence = await filterCheck();
+    log("filters: " + JSON.stringify(filter_equivalence));
+    out = { suite: "rendering", user_agent: navigator.userAgent, device_pixel_ratio: devicePixelRatio,
+            viewport: [innerWidth, innerHeight], date: new Date().toISOString(), baseline_frame_ms,
+            visibility: document.visibilityState, results, filter_equivalence };
+    window.__results = out;
+    document.getElementById("dl").disabled = false;
+  };
+  document.getElementById("dl").onclick = () => {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" }));
+    a.download = "rendering.json"; a.click();
+  };
+})();
+</script></body></html>

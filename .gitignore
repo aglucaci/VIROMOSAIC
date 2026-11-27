@@ -16,3 +16,5 @@ node_modules/
 node_modules/
 packages/*/dist/
 *.tsbuildinfo
+benchmarks/rendering/filter_doc.json
+site/

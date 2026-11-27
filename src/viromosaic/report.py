@@ -13,6 +13,8 @@ from ._version import __version__
 from .data.mosaic import MosaicData
 from .pl.figure import Figure, html_document
 
+__all__ = ["SECTIONS", "create"]
+
 SECTIONS = ("overview", "quality_control", "taxonomy", "diversity", "composition", "community", "phylogenetics",
             "longitudinal", "spatial", "genomics", "multiomics", "methods")
 
@@ -51,7 +53,11 @@ def create(data: MosaicData, *, sections=SECTIONS, output="viromosaic_report.htm
     """Write a single-file interactive report. Figures are linked: a selection made in one
     figure highlights the same samples/features in all others.
 
-    Large datasets produce large files; for >~5,000 samples prefer ``vm.explore(..., serve=True)``.
+    Large datasets produce large files; for >~5,000 samples prefer ``vm.serve(data)``.
+
+    Note: analyses a section needs and that are not yet present (alpha/beta diversity, PCoA, an
+    association between the first viral and first non-viral modality) are computed and stored on
+    ``data`` (recorded in its provenance). Pass ``data.copy()`` to leave the original untouched.
     """
     from . import pl, stats, tl
     from .dashboard import guess_groupby

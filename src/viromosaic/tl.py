@@ -10,6 +10,8 @@ from scipy.spatial.distance import pdist, squareform
 
 from .data.mosaic import MosaicData
 
+__all__ = ["ALPHA_METRICS", "BETA_METRICS", "alpha_diversity", "beta_diversity", "pcoa", "pca", "umap", "prevalence", "rarefaction", "accumulation", "feature_sets", "intersections", "block_summary", "block_summary_sparse", "hierarchical_order"]
+
 ALPHA_METRICS = ("richness", "shannon", "simpson", "pielou", "chao1")
 BETA_METRICS = ("braycurtis", "jaccard", "aitchison", "euclidean")
 

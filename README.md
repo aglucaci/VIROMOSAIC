@@ -6,7 +6,7 @@ VIROMOSAIC takes the output of any viral discovery pipeline (an abundance matrix
 metadata you have), attaches arbitrary extra data layers, and produces linked, interactive
 views and publication figures. It does not depend on any particular upstream pipeline.
 
-> Status: **0.4.0.dev0, pre-alpha.** The Python core, data model, analyses, static export,
+> Status: **1.0.0.dev0, release candidate in preparation.** The Python core, data model, analyses, static export,
 > linked HTML explorer, reports and CLI work and are tested. Several parts of the design are
 > not built yet; see [ROADMAP.md](ROADMAP.md).
 
@@ -145,8 +145,8 @@ vm.pl.anatomy(data, svg="body_map.svg", region="site", value="detection:vOTU_7")
 - Several samples per participant and visit (e.g. body sites) must be separated with `within=`
   rather than silently merged.
 - Maps and anatomy show where a virus was *detected in samples*, not where it infects.
-- No basemap or remote resource is fetched. SVGs are sanitised (scripts and inline handlers
-  removed).
+- No basemap or remote resource is fetched. SVGs pass through an XML allow-list sanitiser:
+  no scripts, `foreignObject`, event handlers or `javascript:` URLs. Malformed SVG is refused.
 
 ## Exploring: filters, selections, bookmarks, notebooks
 
@@ -214,16 +214,34 @@ CLI: `viromosaic init | import | validate | info | explore | serve | report | ex
 (run `viromosaic <cmd> -h`). Commands exit non-zero on failure, so they work in
 Snakemake/Nextflow rules.
 
-## Testing
+## Testing, stability and benchmarks
 
 ```bash
-python -m pytest
+python -m pytest                     # includes the public-API snapshot check
+python scripts/api_snapshot.py       # show any change to public names/signatures
+python -m benchmarks [--quick]       # scaling, loading, aggregation, reproducibility → benchmarks/RESULTS.md
 ```
+
+- **API stability.** From 1.0 the public API follows semantic versioning; see
+  [API_STABILITY.md](API_STABILITY.md) and [CHANGELOG.md](CHANGELOG.md).
+- **Benchmarks** ([benchmarks/RESULTS.md](benchmarks/RESULTS.md)), measured on a laptop:
+  - Every core operation on 10⁴ × 10⁵ takes under 1 s.
+  - With the plain block mean that typical heatmaps use, 95–100% of rare, strongly detected
+    cells are invisible at 2×2 blocks or coarser. VIROMOSAIC's block max and prevalence keep
+    100% of them visible at every level.
+  - Python ↔ browser transport (base64 arrays, Arrow tiles) is exact.
+  - 200/200 random browser filters select the same samples as `data.query_samples`.
+  - Per zoom step, the Canvas scatter costs 12.6 ms median at 10⁵ points; WebGL costs about
+    0.5 ms up to 10⁶ points.
+- **Browser rendering** is measured separately with `benchmarks/rendering/`.
 
 ## Known limitations
 
 - Self-contained HTML files embed their data. Above roughly 10⁴ samples, use `viromosaic serve`
   for the tiled heatmap.
+- Wide TSV input is the slowest step: an 80 MB matrix takes ~11 s to parse, versus ~0.02 s for
+  the same data as a `.vmz` workspace or H5AD. Convert once with `viromosaic import`.
+- The first WebGL view on a page takes ~1 s to initialise the GPU context.
 - Dense tiles are ~1.3 MB each, which is fine locally but not tuned for remote servers.
 - HTML outputs embed their data. Do not share them for controlled-access datasets.
   `serve` binds to 127.0.0.1 by default, has no authentication, and warns if you bind elsewhere.

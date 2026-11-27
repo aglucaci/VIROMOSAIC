@@ -251,8 +251,8 @@ def detection_timeline(data: MosaicData, *, features=None, top: int = 30, partic
                        expected_visits=None, title: str | None = None, height: int = 520) -> Figure:
     """Persistence matrix: rows = participant × feature, columns = visits; each cell is
     detected / observed-not-detected / below detection / missing / not assayed / visit not
-    sampled. Default features: the ``top`` most persistent (fraction of a participant's
-    observed visits with detection, averaged over participants)."""
+    sampled. Default features: the ``top`` most frequently detected (detected / observed assays
+    across all samples)."""
     kw = clean_kwargs(locals())
     mod = data.modality(modality)
     obs = data.obs_table()
@@ -343,13 +343,8 @@ def geo_map(data: MosaicData, *, value: str | None = None, lat: str = "latitude"
     vlabel = None
     if value:
         if value.startswith("detection:"):
-            f = value.split(":", 1)[1]
-            mod = data.modality()
-            col = mod.aligned(data.samples.index, "raw").columns([mod.var_names.get_loc(f)])
-            v = (col.X.toarray().ravel() > 0).astype(float)
-            v[(col.S.toarray().ravel() != 0) | ~col.assayed] = np.nan
-            vals = pd.Series(v, index=data.samples.index)
-            vlabel = f"detection rate of {f}"
+            vals = data.get_sample_values(value)
+            vlabel = f"detection rate of {value.split(':', 1)[1]}"
         else:
             vals = pd.to_numeric(data.get_sample_values(value), errors="coerce")
             vlabel = f"{agg} {value}"
@@ -399,6 +394,51 @@ def geo_map(data: MosaicData, *, value: str | None = None, lat: str = "latitude"
     return Figure(spec, payload)
 
 
+_SVG_ALLOWED = {"svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan",
+                "title", "desc", "defs", "lineargradient", "radialgradient", "stop", "clippath", "mask", "pattern",
+                "symbol", "use", "marker", "style"}
+_SVG_ATTR_BLOCK = re.compile(r"^on", re.I)
+_URL_BAD = re.compile(r"^\s*(javascript|data:text/html|vbscript)", re.I)
+
+
+def sanitize_svg(text: str) -> str:
+    """Allow-list SVG sanitiser (XML-parsed): keeps shape/text/grouping/paint elements, drops
+    everything else (script, foreignObject, iframe, animate*, set ...), event-handler attributes,
+    and javascript:/data:text/html URLs in href/xlink:href/style. Raises on non-SVG input."""
+    import xml.etree.ElementTree as ET
+
+    text = re.sub(r"<!DOCTYPE[^>]*>", "", text, flags=re.I)        # no external entities / DTDs
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as e:
+        raise ValueError(f"SVG could not be parsed: {e}") from e
+
+    def local(tag):
+        return tag.rsplit("}", 1)[-1].lower() if isinstance(tag, str) else ""
+
+    if local(root.tag) != "svg":
+        raise ValueError("root element must be <svg>")
+
+    def clean(el):
+        for child in list(el):
+            if local(child.tag) not in _SVG_ALLOWED:
+                el.remove(child)
+                continue
+            clean(child)
+        for k in list(el.attrib):
+            name, v = local(k), el.attrib[k]
+            if _SVG_ATTR_BLOCK.match(name) or (name in ("href", "src") and _URL_BAD.match(v)) or \
+                    (name == "style" and re.search(r"javascript:|expression\(|url\(\s*['\"]?\s*javascript", v, re.I)):
+                del el.attrib[k]
+        if local(el.tag) == "style" and el.text and re.search(r"javascript:|expression\(|@import", el.text, re.I):
+            el.text = ""
+
+    clean(root)
+    ET.register_namespace("", "http://www.w3.org/2000/svg")
+    ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
+    return ET.tostring(root, encoding="unicode")
+
+
 def anatomy(data: MosaicData, *, svg, region: str = "site", value: str | None = None, agg: str = "mean",
             cmap: str = "viridis", region_ids: dict | None = None, title: str | None = None,
             height: int = 460) -> Figure:
@@ -412,8 +452,7 @@ def anatomy(data: MosaicData, *, svg, region: str = "site", value: str | None = 
     text = open(svg).read() if (isinstance(svg, (str, os.PathLike)) and os.path.exists(svg)) else str(svg)
     if "<svg" not in text:
         raise ValueError("svg must be an SVG file path or SVG markup")
-    text = re.sub(r"<script.*?</script>", "", text, flags=re.S | re.I)
-    text = re.sub(r"\son\w+\s*=\s*(\"[^\"]*\"|'[^']*')", "", text)       # strip inline handlers
+    text = sanitize_svg(text)
     obs = data.obs_table()
     if region not in obs.columns:
         raise KeyError(f"sample metadata lacks {region!r}")

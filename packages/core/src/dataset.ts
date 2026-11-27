@@ -1,4 +1,4 @@
-import { decodeTile, fetchArrow, rows, type TileData } from "./arrow";
+import { decodeTile, fetchArrow, rows, type TileData } from "./arrow.js";
 
 export interface TileMeta {
   rows: number; cols: number; tile: number; zmax: number; vmin: number; vmax: number; value_label: string;

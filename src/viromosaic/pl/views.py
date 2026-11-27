@@ -10,6 +10,7 @@ from ..data.mosaic import MosaicData
 from ..data.states import ObsState, state_legend
 from ._common import (category_colors, clean_kwargs, default_hover, encode_color, hover_fields,
                       layer_description, missing_summary, provenance_rows)
+from .._compat import renamed_kwarg
 from .figure import Figure
 
 
@@ -37,11 +38,12 @@ def _transform(values: np.ndarray, how: str):
 
 
 # ===================================================================== heatmap
+@renamed_kwarg("dense_limit", "max_dense_cells", since="1.0", removed_in="2.0")
 def heatmap(data: MosaicData, *, modality: str | None = None, layer: str | None = None, groupby: str | None = None,
             feature_rank: str | None = None, top_features: int | None = None, features=None, samples=None,
             cluster_samples: bool = True, cluster_features: bool = True, annotations=None,
             row_annotation: str | None = "auto", transform: str | None = None, cmap: str | None = None,
-            max_rows: int = 800, max_cols: int = 3000, dense_limit: float = 2e7, title: str | None = None,
+            max_rows: int = 800, max_cols: int = 3000, max_dense_cells: float = 2e7, title: str | None = None,
             height: int = 520) -> Figure:
     """Features (or taxa at ``feature_rank``) × samples heatmap.
 
@@ -87,7 +89,7 @@ def heatmap(data: MosaicData, *, modality: str | None = None, layer: str | None 
                               where=nob > 0)
             top = np.argsort(-score, kind="stable")[:top_features]
             A, Araw, feat_ids = A.columns(top), Araw.columns(top), feat_ids[top]
-        elif A.shape[0] * A.shape[1] > dense_limit:
+        elif A.shape[0] * A.shape[1] > max_dense_cells:
             return _heatmap_multiscale(data, mod, A, Araw, sids, obs, feat_ids, layer=layer, groupby=groupby,
                                        annotations=annotations, transform=transform, cmap=cmap, max_rows=max_rows,
                                        max_cols=max_cols, title=title, height=height, kw=kw)

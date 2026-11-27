@@ -132,7 +132,9 @@ class MosaicData:
         ``sample_map`` (path, DataFrame or mapping) maps assay ids to sample ids when
         they differ, e.g. proteomics run ids → biological samples.
         """
-        from ..io.tables import indexed_table, orient_matrix, parse_matrix, read_table, to_sparse
+        import scipy.sparse as sp
+
+        from ..io.tables import orient_matrix, parse_matrix_sparse, read_table
 
         if name in self.modalities:
             raise ValueError(f"modality {name!r} already exists")
@@ -154,13 +156,13 @@ class MosaicData:
             mod.name = name
             used, guessed = "n/a", False
         else:
-            values, states, rows, cols = parse_matrix(matrix, na_tokens=na_tokens)
+            values, states, rows, cols = parse_matrix_sparse(matrix, na_tokens=na_tokens)
             known_samples = set(self.samples.index) | (set(smap.index) if smap is not None else set())
             known_feats = set(self.features.index) if feature_type in ("viral_population",) else set()
             values, states, obs, varn, used, guessed = orient_matrix(
                 values, states, rows, cols, orientation=orientation,
                 sample_ids=known_samples, feature_ids=known_feats)
-            X, S = to_sparse(values, states)
+            X, S = sp.csr_matrix(values), sp.csr_matrix(states, dtype=np.int8)
             mod = Modality(name, X, obs, varn, states=S, feature_type=feature_type, measurement=measurement,
                            sample_map=smap, var=var, layer=layer)
         if guessed:
@@ -356,13 +358,16 @@ class MosaicData:
     def get_sample_values(self, key: str, layer: str | None = None) -> pd.Series:
         """Resolve ``key`` to one value per sample.
 
-        Looks up, in order: sample/participant metadata columns, embedding columns
-        (``"pcoa:1"``), and features of any modality (``"proteomics:P123"`` or a
-        bare feature id of the default modality).
+        Looks up, in order: sample/participant metadata columns, ``"detection:<feature>"``
+        (1 detected / 0 observed-not-detected / NaN otherwise; ``"detection:<modality>:<feature>"``
+        for other modalities), embedding columns (``"pcoa:1"``), and features of any modality
+        (``"proteomics:P123"`` or a bare feature id of the default modality).
         """
         obs = self.obs_table()
         if key in obs.columns:
             return obs[key]
+        if key.startswith("detection:"):
+            return self._detection_vector(key.split(":", 1)[1])
         if ":" in key:
             head, tail = key.split(":", 1)
             if head in self.embeddings:
@@ -374,6 +379,17 @@ class MosaicData:
         if self.default_modality and key in self.modality().var_names:
             return self._feature_vector(self.default_modality, key, layer)
         raise KeyError(f"cannot resolve {key!r} to a sample-level value")
+
+    def _detection_vector(self, spec: str) -> pd.Series:
+        """1 = detected, 0 = observed and not detected, NaN = missing / below detection / not
+        assayed. ``spec`` is ``feature`` (default modality) or ``modality:feature``."""
+        mname, feat = spec.split(":", 1) if spec.count(":") and spec.split(":", 1)[0] in self.modalities \
+            else (self.default_modality, spec)
+        mod = self.modality(mname)
+        col = mod.aligned(self.samples.index, "raw").columns([mod.var_names.get_loc(feat)])
+        v = (col.X.toarray().ravel() > 0).astype(float)
+        v[(col.S.toarray().ravel() != 0) | ~col.assayed] = np.nan
+        return pd.Series(v, index=self.samples.index, name=f"detection:{spec}")
 
     def _feature_vector(self, modality: str, feature: str, layer: str | None) -> pd.Series:
         mod = self.modality(modality)

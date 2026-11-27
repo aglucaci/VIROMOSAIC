@@ -238,3 +238,48 @@ def to_bytes_tsv(df: pd.DataFrame) -> bytes:
     buf = _io.StringIO()
     df.to_csv(buf, sep="\t")
     return buf.getvalue().encode()
+
+
+def parse_matrix_sparse(src, *, na_tokens: dict | None = None, chunksize: int = 1000):
+    """Sparse version of :func:`parse_matrix` for large delimited files.
+
+    Fast path: typed, chunked ``read_csv`` where only *missing* tokens (NA, empty, ...) are
+    accepted besides numbers; each chunk becomes sparse immediately, so memory is bounded by the
+    non-zero cells. Any other token (e.g. ``<LOD``) makes it fall back to the exact
+    token-by-token parser. Returns ``(X csr, states csr int8, row_ids, col_ids)``.
+    """
+    tokens = dict(DEFAULT_STATE_TOKENS)
+    if na_tokens:
+        tokens.update({k.strip().lower(): (ObsState[v.upper()] if isinstance(v, str) else ObsState(v))
+                       for k, v in na_tokens.items()})
+    path = None if isinstance(src, pd.DataFrame) else os.fspath(src)
+    sep = _sep_for(path) if path else None
+    if path is None or sep is None or path.lower().endswith((".parquet", ".xlsx", ".xls")):
+        v, s, r, c = parse_matrix(src, na_tokens=na_tokens)
+        X, S = to_sparse(v, s)
+        return X, S, r, c
+    missing = [t for t, st in tokens.items() if st == ObsState.MISSING]
+    na_values = sorted({v for t in missing for v in (t, t.upper(), t.capitalize())})
+    header = pd.read_csv(path, sep=sep, nrows=0)
+    cols = list(header.columns)
+    dtypes = {c: np.float64 for c in cols[1:]}
+    dtypes[cols[0]] = str
+    Xs, Ss, ids = [], [], []
+    rows_per_chunk = max(1, min(chunksize, int(5e6 // max(len(cols) - 1, 1))))   # ≤ ~40 MB dense per chunk
+    try:
+        for chunk in pd.read_csv(path, sep=sep, dtype=dtypes, na_values=na_values, keep_default_na=False,
+                                 chunksize=rows_per_chunk):
+            ids.extend(chunk.iloc[:, 0].astype(str).tolist())
+            V = chunk.iloc[:, 1:].to_numpy(np.float64)
+            nan = np.isnan(V)
+            Xs.append(sp.csr_matrix(np.where(nan, 0.0, V)))
+            Ss.append(sp.csr_matrix(nan.astype(np.int8) * np.int8(ObsState.MISSING)))
+    except (ValueError, TypeError):
+        v, s, r, c = parse_matrix(src, na_tokens=na_tokens)
+        X, S = to_sparse(v, s)
+        return X, S, r, c
+    X = sp.vstack(Xs).tocsr() if Xs else sp.csr_matrix((0, len(cols) - 1))
+    S = sp.vstack(Ss).tocsr() if Ss else sp.csr_matrix((0, len(cols) - 1), dtype=np.int8)
+    X.eliminate_zeros()
+    S.eliminate_zeros()
+    return X, S, pd.Index(ids), pd.Index([str(c) for c in cols[1:]])

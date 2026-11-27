@@ -1,0 +1,94 @@
+{
+ "suite": "aggregation",
+ "environment": {
+  "viromosaic": "0.4.0.dev0",
+  "python": "3.13.12",
+  "numpy": "2.4.3",
+  "scipy": "1.18.0",
+  "pandas": "3.0.5",
+  "platform": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+  "cpu": "Apple M1 Pro",
+  "cpu_count": 10,
+  "memory_gb": 17.179869184,
+  "date": "2026-11-26T20:29:08+00:00"
+ },
+ "planted_cells": 119,
+ "visibility_threshold": 0.5,
+ "matrix": [
+  4096,
+  1024
+ ],
+ "missing_rate": 0.05,
+ "results": [
+  {
+   "block": "1\u00d71",
+   "cells_per_block": 1,
+   "rare_visible_decimation": 1.0,
+   "rare_visible_mean": 1.0,
+   "rare_visible_max": 1.0,
+   "rare_visible_prevalence": 1.0,
+   "mean_rmse": 0.0,
+   "naive_zero_fill_rel_bias": 0.0
+  },
+  {
+   "block": "2\u00d72",
+   "cells_per_block": 4,
+   "rare_visible_decimation": 0.29411764705882354,
+   "rare_visible_mean": 0.05042016806722689,
+   "rare_visible_max": 1.0,
+   "rare_visible_prevalence": 1.0,
+   "mean_rmse": 0.0840831291150105,
+   "naive_zero_fill_rel_bias": -0.001430285332267752
+  },
+  {
+   "block": "4\u00d74",
+   "cells_per_block": 16,
+   "rare_visible_decimation": 0.06722689075630252,
+   "rare_visible_mean": 0.0,
+   "rare_visible_max": 1.0,
+   "rare_visible_prevalence": 1.0,
+   "mean_rmse": 0.09468479939854378,
+   "naive_zero_fill_rel_bias": -0.00666499137878418
+  },
+  {
+   "block": "8\u00d78",
+   "cells_per_block": 64,
+   "rare_visible_decimation": 0.01680672268907563,
+   "rare_visible_mean": 0.0,
+   "rare_visible_max": 1.0,
+   "rare_visible_prevalence": 1.0,
+   "mean_rmse": 0.09714726860110527,
+   "naive_zero_fill_rel_bias": -0.0226137638092041
+  },
+  {
+   "block": "16\u00d716",
+   "cells_per_block": 256,
+   "rare_visible_decimation": 0.008403361344537815,
+   "rare_visible_mean": 0.0,
+   "rare_visible_max": 1.0,
+   "rare_visible_prevalence": 1.0,
+   "mean_rmse": 0.09775556714914592,
+   "naive_zero_fill_rel_bias": -0.04557490348815918
+  },
+  {
+   "block": "32\u00d732",
+   "cells_per_block": 1024,
+   "rare_visible_decimation": 0.0,
+   "rare_visible_mean": 0.0,
+   "rare_visible_max": 1.0,
+   "rare_visible_prevalence": 1.0,
+   "mean_rmse": 0.0979054322982078,
+   "naive_zero_fill_rel_bias": -0.050008296966552734
+  },
+  {
+   "block": "64\u00d764",
+   "cells_per_block": 4096,
+   "rare_visible_decimation": 0.0,
+   "rare_visible_mean": 0.0,
+   "rare_visible_max": 1.0,
+   "rare_visible_prevalence": 1.0,
+   "mean_rmse": 0.09794397861080151,
+   "naive_zero_fill_rel_bias": -0.050008296966552734
+  }
+ ]
+}

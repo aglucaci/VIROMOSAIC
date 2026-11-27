@@ -8,6 +8,8 @@ import pandas as pd
 from .data.mosaic import MosaicData
 from .data.states import ObsState
 
+__all__ = ["synthetic", "synthetic_large", "add_synthetic_genomics", "random_tree", "BODY_SITES_SVG"]
+
 _FAMILIES = [
     # (class, order, family, genome_type, weight)
     ("Caudoviricetes", None, None, "DNA", 0.40),

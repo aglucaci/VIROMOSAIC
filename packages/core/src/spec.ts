@@ -18,6 +18,7 @@ type Encoded = { __nd__: "f32" | "u8" | "i32"; shape: number[]; b64: string };
 
 /** Decode base64 typed arrays produced by viromosaic.pl.figure.encode. */
 export function decodePayload<T = any>(o: unknown): T {
+  if (ArrayBuffer.isView(o)) return o as T;
   if (Array.isArray(o)) return o.map(decodePayload) as T;
   if (o && typeof o === "object") {
     const e = o as Encoded;

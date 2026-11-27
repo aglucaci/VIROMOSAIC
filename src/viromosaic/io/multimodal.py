@@ -238,11 +238,22 @@ def read_h5mu(path, *, feature_types: dict | None = None, measurements: dict | N
     feature_types, measurements = dict(feature_types or {}), dict(measurements or {})
     data = MosaicData()
     gobs = _plain_df(mdata.obs)
+    # assays (e.g. MS runs, RNA libraries) → biological samples, from the per-modality sample_id
+    # column written by write_h5mu (or any file that provides one); others map to themselves
+    smaps = {m: _plain_df(a.obs)["sample_id"].astype(str) for m, a in mdata.mod.items()
+             if "sample_id" in a.obs.columns}
+    assay2sample = {k: v for s in smaps.values() for k, v in s.items()}
+    if assay2sample:
+        gobs.index = pd.Index([assay2sample.get(str(a), str(a)) for a in gobs.index])
+        gobs = gobs[~gobs.index.duplicated(keep="first")]
     plain = [c for c in gobs.columns if ":" not in c]
     samples = gobs[plain].copy()
     for mname, adata in mdata.mod.items():
         prefixed = {c.split(":", 1)[1]: gobs[c] for c in gobs.columns if c.startswith(f"{mname}:")}
         mobs = _plain_df(adata.obs)
+        if mname in smaps:
+            mobs.index = pd.Index(smaps[mname].reindex(mobs.index).to_numpy())
+            mobs = mobs[~mobs.index.duplicated(keep="first")]
         for c in mobs.columns:
             if c in ("sample_id",):
                 continue
@@ -271,6 +282,9 @@ def read_h5mu(path, *, feature_types: dict | None = None, measurements: dict | N
         meta = adata.uns.get("viromosaic", {}) if isinstance(adata.uns.get("viromosaic", {}), dict) else {}
         meas = measurements.get(mname) or meta.get("measurement") or ("read_count" if _is_viral(ft) else "value")
         mod, n_nan, n_other = _modality_from_adata(mname, adata, feature_type=ft, measurement=meas, layer=None)
+        if mname in smaps:
+            mod.sample_map = smaps[mname].reindex(mod.obs_names).fillna(pd.Series(mod.obs_names, index=mod.obs_names)) \
+                .rename("sample_id")
         _attach(data, mname, mod, adata.var, make_default=(mname == default_modality) or None)
         per_mod[mname] = {"feature_type": ft, "measurement": meas, "shape": list(mod.shape),
                           "n_nan_as_missing": n_nan, "n_nan_in_other_layers": n_other,

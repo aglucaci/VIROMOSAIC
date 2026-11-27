@@ -1,0 +1,134 @@
+{
+ "suite": "reproducibility",
+ "environment": {
+  "viromosaic": "0.4.0.dev0",
+  "python": "3.13.12",
+  "numpy": "2.4.3",
+  "scipy": "1.18.0",
+  "pandas": "3.0.5",
+  "platform": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+  "cpu": "Apple M1 Pro",
+  "cpu_count": 10,
+  "memory_gb": 17.179869184,
+  "date": "2026-11-26T20:29:09+00:00"
+ },
+ "results": [
+  {
+   "check": "heatmap values (float32 transport)",
+   "kind": "vs sent float32",
+   "n": 450000,
+   "nan_pattern_equal": true,
+   "max_abs_diff": 0.0,
+   "max_rel_diff": 0.0,
+   "exact": true
+  },
+  {
+   "check": "heatmap values vs float64 source",
+   "kind": "vs Python float64",
+   "n": 450000,
+   "nan_pattern_equal": true,
+   "max_abs_diff": 0.0,
+   "max_rel_diff": 0.0,
+   "exact": true
+  },
+  {
+   "check": "observation states (uint8)",
+   "kind": "exact expected",
+   "n": 450000,
+   "nan_pattern_equal": true,
+   "max_abs_diff": 0.0,
+   "max_rel_diff": 0.0,
+   "exact": true
+  },
+  {
+   "check": "category codes (int32, \u22121 = NA)",
+   "kind": "exact expected",
+   "n": 5000,
+   "nan_pattern_equal": true,
+   "max_abs_diff": 0.0,
+   "max_rel_diff": 0.0,
+   "exact": true
+  },
+  {
+   "check": "wide-range values (float32)",
+   "kind": "vs Python float64",
+   "n": 5000,
+   "nan_pattern_equal": true,
+   "max_abs_diff": 7.611391544342041,
+   "max_rel_diff": 5.923322274998726e-08,
+   "exact": false
+  },
+  {
+   "check": "Arrow tile: mean",
+   "kind": "exact expected",
+   "n": 16384,
+   "nan_pattern_equal": true,
+   "max_abs_diff": 0.0,
+   "max_rel_diff": 0.0,
+   "exact": true
+  },
+  {
+   "check": "Arrow tile: max",
+   "kind": "exact expected",
+   "n": 16384,
+   "nan_pattern_equal": true,
+   "max_abs_diff": 0.0,
+   "max_rel_diff": 0.0,
+   "exact": true
+  },
+  {
+   "check": "Arrow tile: prevalence",
+   "kind": "exact expected",
+   "n": 16384,
+   "nan_pattern_equal": true,
+   "max_abs_diff": 0.0,
+   "max_rel_diff": 0.0,
+   "exact": true
+  },
+  {
+   "check": "Arrow tile: n",
+   "kind": "exact expected",
+   "n": 16384,
+   "nan_pattern_equal": true,
+   "max_abs_diff": 0.0,
+   "max_rel_diff": 0.0,
+   "exact": true
+  },
+  {
+   "check": "Arrow tile: missing",
+   "kind": "exact expected",
+   "n": 16384,
+   "nan_pattern_equal": true,
+   "max_abs_diff": 0.0,
+   "max_rel_diff": 0.0,
+   "exact": true
+  },
+  {
+   "check": "Arrow tile: state",
+   "kind": "exact expected",
+   "n": 16384,
+   "nan_pattern_equal": true,
+   "max_abs_diff": 0.0,
+   "max_rel_diff": 0.0,
+   "exact": true
+  },
+  {
+   "check": "viridis: browser LUT vs matplotlib",
+   "kind": "colour (0\u2013255)",
+   "n": 256,
+   "nan_pattern_equal": true,
+   "max_abs_diff": 2.230629999999991,
+   "max_rel_diff": 0.4035486067708332,
+   "exact": false
+  },
+  {
+   "check": "browser filters vs data.query_samples",
+   "kind": "set equality",
+   "n": 200,
+   "nan_pattern_equal": true,
+   "max_abs_diff": 0.0,
+   "max_rel_diff": 0.0,
+   "exact": true
+  }
+ ]
+}

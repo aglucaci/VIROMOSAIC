@@ -2,7 +2,7 @@
  * renderer (window.VM) and exposes the SDK as window.ViromosaicGL. */
 import { ScatterGL, TiledHeatmap } from "@viromosaic/charts";
 import { MosaicDataset, SelectionBus } from "@viromosaic/core";
-import { MosaicExplorer } from "./index";
+import { MosaicExplorer } from "./index.js";
 
 type Ctx = { fig: { spec: any; payload: any }; wrap: HTMLElement; head: HTMLElement; legend: HTMLElement; bus: any };
 

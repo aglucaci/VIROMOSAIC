@@ -152,7 +152,7 @@ def test_accumulation_matches_bruteforce(big):
 
 
 def test_heatmap_multiscale_path(big):
-    fig = vm.pl.heatmap(big, groupby="group", dense_limit=1e5, max_rows=100, max_cols=200)
+    fig = vm.pl.heatmap(big, groupby="group", max_dense_cells=1e5, max_rows=100, max_cols=200)
     p = fig.payload
     assert p["agg"]["rows_full"] == big.modality().shape[1] and p["values"].shape == (100, 200)
     assert sum(len(m) for m in p["row_members"]) == big.modality().shape[1]

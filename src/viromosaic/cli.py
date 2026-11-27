@@ -66,7 +66,7 @@ def cmd_import(a):
         if not path:
             print(f"--add-modality expects NAME=PATH, got {spec!r}", file=sys.stderr)
             return 2
-        data.add_modality(name, path, feature_type="viral_population")
+        data.add_modality(name, path, feature_type="viral_population", na_tokens=na)
     rep = data.validate()
     print(rep)
     data.write(a.output)
@@ -116,7 +116,7 @@ def cmd_serve(a):
             from .server import serve
 
             serve(data, host=a.host, port=a.port, open_browser=not a.no_browser, groupby=a.groupby,
-                  modality=a.modality)
+                  modality=a.modality, cors_origins=a.cors)
             return 0
     out_dir = Path(a.directory) if a.directory else None
     output = (out_dir / "index.html") if out_dir else None
@@ -177,6 +177,9 @@ def cmd_export(a):
             kw.update(feature=a.feature)
     fig = getattr(pl, a.view)(data, **{k: v for k, v in kw.items() if v is not None})
     out = a.output or f"{a.view}.{a.format}"
+    ext = Path(out).suffix.lower().lstrip(".")
+    if a.output and "--format" in sys.argv and ext != a.format:
+        raise ValueError(f"--format {a.format} conflicts with output extension .{ext}")
     fig.save(out, dpi=a.dpi)
     print(f"wrote {out}")
     return 0
@@ -185,7 +188,10 @@ def cmd_export(a):
 def cmd_demo(a):
     from .datasets import synthetic
 
+    from .datasets import add_synthetic_genomics
+
     data = synthetic(seed=a.seed)
+    add_synthetic_genomics(data, seed=a.seed)
     data.write(a.output)
     print(data.summary())
     print(f"wrote {a.output} (synthetic data)")
@@ -244,6 +250,8 @@ def build_parser() -> argparse.ArgumentParser:
             s.add_argument("--port", type=int, default=8765)
             s.add_argument("--directory", help="where to write index.html (static mode only)")
             s.add_argument("--static", action="store_true", help="serve a static HTML explorer (no tile API)")
+            s.add_argument("--cors", action="append", metavar="ORIGIN",
+                           help="allow this origin to call the API (repeatable; for the JS SDK on another site)")
         s.set_defaults(fn=fn)
 
     s = sub.add_parser("report", help="write an interactive HTML report")

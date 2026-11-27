@@ -3,42 +3,138 @@
   "$id": "https://viromosaic.org/schemas/workspace.schema.json",
   "title": "VIROMOSAIC workspace manifest (manifest.json inside a .vmz)",
   "type": "object",
-  "required": ["format", "schema_version", "software_version", "created", "table_format", "modalities"],
+  "required": [
+    "format",
+    "schema_version",
+    "software_version",
+    "created",
+    "table_format",
+    "modalities"
+  ],
   "properties": {
-    "format": { "const": "viromosaic-workspace" },
-    "schema_version": { "type": "string" },
-    "software_version": { "type": "string" },
-    "created": { "type": "string", "format": "date-time" },
-    "table_format": { "enum": ["parquet", "tsv"] },
-    "default_modality": { "type": ["string", "null"] },
+    "format": {
+      "const": "viromosaic-workspace"
+    },
+    "schema_version": {
+      "type": "string"
+    },
+    "software_version": {
+      "type": "string"
+    },
+    "created": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "table_format": {
+      "enum": [
+        "parquet",
+        "tsv"
+      ]
+    },
+    "default_modality": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "tables": {
       "type": "array",
-      "items": { "enum": ["samples", "participants", "features"] }
+      "items": {
+        "enum": [
+          "samples",
+          "participants",
+          "features"
+        ]
+      }
     },
     "modalities": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["name", "feature_type", "measurement", "layers", "shape"],
+        "required": [
+          "name",
+          "feature_type",
+          "measurement",
+          "layers",
+          "shape"
+        ],
         "properties": {
-          "name": { "type": "string" },
-          "feature_type": { "type": "string" },
-          "measurement": { "type": "string" },
-          "layers": { "type": "array", "items": { "type": "string" } },
+          "name": {
+            "type": "string"
+          },
+          "feature_type": {
+            "type": "string"
+          },
+          "measurement": {
+            "type": "string"
+          },
+          "layers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "shape": {
             "type": "array",
-            "items": { "type": "integer" },
+            "items": {
+              "type": "integer"
+            },
             "minItems": 2,
             "maxItems": 2
+          },
+          "has_var": {
+            "type": "boolean"
           }
         }
       }
     },
-    "embeddings": { "type": "array", "items": { "type": "string" } },
-    "distances": { "type": "array", "items": { "type": "string" } },
-    "phylogenies": { "type": "array", "items": { "type": "string" } },
-    "associations": { "type": "array", "items": { "type": "string" } },
-    "has_genomes": { "type": "boolean" },
-    "has_annotations": { "type": "boolean" }
+    "embeddings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "distances": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "phylogenies": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "associations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "has_genomes": {
+      "type": "boolean"
+    },
+    "has_annotations": {
+      "type": "boolean"
+    },
+    "alignments": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "selection": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "has_variants": {
+      "type": "boolean"
+    },
+    "has_coverage": {
+      "type": "boolean"
+    }
   }
 }

@@ -1,0 +1,3 @@
+# `viromosaic.dashboard`
+
+::: viromosaic.dashboard

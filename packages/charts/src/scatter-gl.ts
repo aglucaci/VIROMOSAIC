@@ -1,7 +1,7 @@
 import { Deck, OrthographicView } from "@deck.gl/core";
 import { ScatterplotLayer } from "@deck.gl/layers";
 import { hexToRgb, lut } from "@viromosaic/core";
-import { cssVar, fmt, modeButtons, mouse, niceTicks, rgbOf, tipTable, tooltip, type ChartHandle, type ViewHost } from "./common";
+import { cssVar, fmt, modeButtons, mouse, niceTicks, rgbOf, tipTable, tooltip, type ChartHandle, type ViewHost } from "./common.js";
 
 export interface ColorEncoding {
   type: "categorical" | "continuous";

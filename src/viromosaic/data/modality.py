@@ -211,7 +211,7 @@ class Aligned:
 
     def n_observed_per_feature(self, rows=None) -> np.ndarray:
         assayed = self.assayed if rows is None else self.assayed[rows]
-        return int(assayed.sum()) - np.asarray(self.nonobserved(rows).sum(axis=0)).ravel()
+        return int(assayed.sum()) - np.asarray(self.nonobserved(rows).sum(axis=0)).ravel().astype(np.int64)
 
     def n_detected_per_feature(self, rows=None) -> np.ndarray:
         X = self.X if rows is None else self.X[rows]

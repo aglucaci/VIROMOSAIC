@@ -11,6 +11,8 @@ import scipy.sparse as sp
 from .data.mosaic import MosaicData
 from .data.states import ObsState
 
+__all__ = ["NORMALIZATION_METHODS", "filter_features", "normalize", "detection_threshold"]
+
 NORMALIZATION_METHODS = ("relative_abundance", "cpm", "tpm", "rpkm_like", "log1p", "clr")
 
 

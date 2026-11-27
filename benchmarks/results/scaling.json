@@ -1,0 +1,288 @@
+{
+ "suite": "scaling",
+ "environment": {
+  "viromosaic": "0.4.0.dev0",
+  "python": "3.13.12",
+  "numpy": "2.4.3",
+  "scipy": "1.18.0",
+  "pandas": "3.0.5",
+  "platform": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+  "cpu": "Apple M1 Pro",
+  "cpu_count": 10,
+  "memory_gb": 17.179869184,
+  "date": "2026-11-26T20:28:24+00:00"
+ },
+ "density": 0.005,
+ "results": [
+  {
+   "samples": 1000,
+   "features": 10000,
+   "nnz": 21666,
+   "dense_gb": 0.08,
+   "operation": "normalize (relative)",
+   "seconds": 0.001416417071595788,
+   "peak_mb": 0.583488
+  },
+  {
+   "samples": 1000,
+   "features": 10000,
+   "nnz": 21666,
+   "dense_gb": 0.08,
+   "operation": "alpha diversity",
+   "seconds": 0.003114333958365023,
+   "peak_mb": 1.744498
+  },
+  {
+   "samples": 1000,
+   "features": 10000,
+   "nnz": 21666,
+   "dense_gb": 0.08,
+   "operation": "prevalence by group",
+   "seconds": 0.009271708899177611,
+   "peak_mb": 6.031558
+  },
+  {
+   "samples": 1000,
+   "features": 10000,
+   "nnz": 21666,
+   "dense_gb": 0.08,
+   "operation": "aggregate to family",
+   "seconds": 0.010091708973050117,
+   "peak_mb": 2.634639
+  },
+  {
+   "samples": 1000,
+   "features": 10000,
+   "nnz": 21666,
+   "dense_gb": 0.08,
+   "operation": "filter features",
+   "seconds": 0.00044516706839203835,
+   "peak_mb": 0.538472
+  },
+  {
+   "samples": 1000,
+   "features": 10000,
+   "nnz": 21666,
+   "dense_gb": 0.08,
+   "operation": "Jaccard (\u22642,000 samples)",
+   "seconds": 0.03748737496789545,
+   "peak_mb": 41.572986
+  },
+  {
+   "samples": 1000,
+   "features": 10000,
+   "nnz": 21666,
+   "dense_gb": 0.08,
+   "operation": "sparse PCA (5 PCs)",
+   "seconds": 0.009936041897162795,
+   "peak_mb": 1.663601
+  },
+  {
+   "samples": 1000,
+   "features": 10000,
+   "nnz": 21666,
+   "dense_gb": 0.08,
+   "operation": "accumulation (20 perms)",
+   "seconds": 0.008889666991308331,
+   "peak_mb": 0.685433
+  },
+  {
+   "samples": 1000,
+   "features": 10000,
+   "nnz": 21666,
+   "dense_gb": 0.08,
+   "operation": "heatmap, top 200",
+   "seconds": 0.06304716703016311,
+   "peak_mb": 11.795106
+  },
+  {
+   "samples": 1000,
+   "features": 10000,
+   "nnz": 21666,
+   "dense_gb": 0.08,
+   "operation": "heatmap, multiscale (all)",
+   "seconds": 0.14842441689688712,
+   "peak_mb": 150.499049
+  },
+  {
+   "samples": 3000,
+   "features": 30000,
+   "nnz": 207752,
+   "dense_gb": 0.72,
+   "operation": "normalize (relative)",
+   "seconds": 0.004160542041063309,
+   "peak_mb": 5.250634
+  },
+  {
+   "samples": 3000,
+   "features": 30000,
+   "nnz": 207752,
+   "dense_gb": 0.72,
+   "operation": "alpha diversity",
+   "seconds": 0.011483874986879528,
+   "peak_mb": 15.514386
+  },
+  {
+   "samples": 3000,
+   "features": 30000,
+   "nnz": 207752,
+   "dense_gb": 0.72,
+   "operation": "prevalence by group",
+   "seconds": 0.01702945795841515,
+   "peak_mb": 23.152287
+  },
+  {
+   "samples": 3000,
+   "features": 30000,
+   "nnz": 207752,
+   "dense_gb": 0.72,
+   "operation": "aggregate to family",
+   "seconds": 0.029445209074765444,
+   "peak_mb": 9.615211
+  },
+  {
+   "samples": 3000,
+   "features": 30000,
+   "nnz": 207752,
+   "dense_gb": 0.72,
+   "operation": "filter features",
+   "seconds": 0.0021931660594418645,
+   "peak_mb": 3.46159
+  },
+  {
+   "samples": 3000,
+   "features": 30000,
+   "nnz": 207752,
+   "dense_gb": 0.72,
+   "operation": "Jaccard (\u22642,000 samples)",
+   "seconds": 0.15736691595520824,
+   "peak_mb": 167.489518
+  },
+  {
+   "samples": 3000,
+   "features": 30000,
+   "nnz": 207752,
+   "dense_gb": 0.72,
+   "operation": "sparse PCA (5 PCs)",
+   "seconds": 0.036907333065755665,
+   "peak_mb": 10.162797
+  },
+  {
+   "samples": 3000,
+   "features": 30000,
+   "nnz": 207752,
+   "dense_gb": 0.72,
+   "operation": "accumulation (20 perms)",
+   "seconds": 0.03730508394073695,
+   "peak_mb": 4.623656
+  },
+  {
+   "samples": 3000,
+   "features": 30000,
+   "nnz": 207752,
+   "dense_gb": 0.72,
+   "operation": "heatmap, top 200",
+   "seconds": 0.10741658299230039,
+   "peak_mb": 35.925444
+  },
+  {
+   "samples": 3000,
+   "features": 30000,
+   "nnz": 207752,
+   "dense_gb": 0.72,
+   "operation": "heatmap, multiscale (all)",
+   "seconds": 0.39740208396688104,
+   "peak_mb": 458.360458
+  },
+  {
+   "samples": 10000,
+   "features": 100000,
+   "nnz": 2102871,
+   "dense_gb": 8.0,
+   "operation": "normalize (relative)",
+   "seconds": 0.029650499927811325,
+   "peak_mb": 53.092415
+  },
+  {
+   "samples": 10000,
+   "features": 100000,
+   "nnz": 2102871,
+   "dense_gb": 8.0,
+   "operation": "alpha diversity",
+   "seconds": 0.06687295797746629,
+   "peak_mb": 153.579939
+  },
+  {
+   "samples": 10000,
+   "features": 100000,
+   "nnz": 2102871,
+   "dense_gb": 8.0,
+   "operation": "prevalence by group",
+   "seconds": 0.09560058393981308,
+   "peak_mb": 128.168262
+  },
+  {
+   "samples": 10000,
+   "features": 100000,
+   "nnz": 2102871,
+   "dense_gb": 8.0,
+   "operation": "aggregate to family",
+   "seconds": 0.09819716704078019,
+   "peak_mb": 49.19445
+  },
+  {
+   "samples": 10000,
+   "features": 100000,
+   "nnz": 2102871,
+   "dense_gb": 8.0,
+   "operation": "filter features",
+   "seconds": 0.011234415927901864,
+   "peak_mb": 29.862137
+  },
+  {
+   "samples": 10000,
+   "features": 100000,
+   "nnz": 2102871,
+   "dense_gb": 8.0,
+   "operation": "Jaccard (\u22642,000 samples)",
+   "seconds": 0.24037329200655222,
+   "peak_mb": 174.509974
+  },
+  {
+   "samples": 10000,
+   "features": 100000,
+   "nnz": 2102871,
+   "dense_gb": 8.0,
+   "operation": "sparse PCA (5 PCs)",
+   "seconds": 0.2350989170372486,
+   "peak_mb": 85.768399
+  },
+  {
+   "samples": 10000,
+   "features": 100000,
+   "nnz": 2102871,
+   "dense_gb": 8.0,
+   "operation": "accumulation (20 perms)",
+   "seconds": 0.23043733299709857,
+   "peak_mb": 40.583524
+  },
+  {
+   "samples": 10000,
+   "features": 100000,
+   "nnz": 2102871,
+   "dense_gb": 8.0,
+   "operation": "heatmap, top 200",
+   "seconds": 0.8321491669630632,
+   "peak_mb": 215.906959
+  },
+  {
+   "samples": 10000,
+   "features": 100000,
+   "nnz": 2102871,
+   "dense_gb": 8.0,
+   "operation": "heatmap, multiscale (all)",
+   "seconds": 0.9765110419830307,
+   "peak_mb": 560.590965
+  }
+ ]
+}

@@ -25,6 +25,8 @@ from pathlib import Path
 from ._version import __version__
 from .data.mosaic import MosaicData
 
+__all__ = ["create_app", "serve", "served_views"]
+
 _ASSETS = Path(__file__).resolve().parent / "_assets"
 ARROW = "application/vnd.apache.arrow.stream"
 
@@ -50,7 +52,9 @@ def served_views(data: MosaicData, groupby: str | None = None, modality: str | N
 
 
 def create_app(data: MosaicData, *, title: str = "VIROMOSAIC Explorer", groupby: str | None = None,
-               modality: str | None = None, views=None):
+               modality: str | None = None, views=None, cors_origins=None):
+    """Build the FastAPI app. ``cors_origins`` (e.g. ``["https://my-portal.org"]``) allows pages on
+    other origins to call the read-only API (the JavaScript SDK); off by default."""
     _require()
     from fastapi import FastAPI, HTTPException
     from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -68,6 +72,10 @@ def create_app(data: MosaicData, *, title: str = "VIROMOSAIC Explorer", groupby:
     page = html_document(views, title=title, layout="grid", data=data,
                          scripts=["/assets/viromosaic-gl.js"])
     app = FastAPI(title="VIROMOSAIC", version=__version__, docs_url="/api/docs", redoc_url=None)
+    if cors_origins:
+        from fastapi.middleware.cors import CORSMiddleware
+
+        app.add_middleware(CORSMiddleware, allow_origins=list(cors_origins), allow_methods=["GET"], allow_headers=["*"])
 
     @app.get("/", response_class=HTMLResponse)
     def index():

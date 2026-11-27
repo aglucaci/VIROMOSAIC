@@ -1,0 +1,137 @@
+site_name: VIROMOSAIC
+site_description: Scalable and interpretable visual analytics for viral metagenomics and metatranscriptomics
+site_author: Alexander Lucaci
+repo_url: https://github.com/aglucaci/VIROMOSAIC
+repo_name: aglucaci/VIROMOSAIC
+edit_uri: ""
+copyright: MIT licensed. Figures in these docs are drawn from synthetic data.
+
+theme:
+  name: material
+  # Offline build: no Google Fonts, everything comes from the theme bundle.
+  font: false
+  features:
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: deep orange
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: deep orange
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+plugins:
+  - search
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: numpy
+            show_source: false
+            show_root_heading: true
+            show_root_full_path: true
+            show_signature_annotations: true
+            separate_signature: true
+            members_order: source
+            filters: ["!^_"]
+            show_if_no_docstring: true
+            heading_level: 2
+            merge_init_into_class: true
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+    absolute_links: warn
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn
+
+nav:
+  - Home: index.md
+  - Install: install.md
+  - Quickstart: quickstart.md
+  - Concepts:
+      - Data model: concepts/data-model.md
+      - Provenance & reproducibility: concepts/provenance.md
+      - Figures & the visualization spec: concepts/figures.md
+      - Renderers: concepts/renderers.md
+      - Privacy & security: concepts/privacy.md
+  - Workflows by question:
+      - workflows/index.md
+      - Which viruses are most prevalent?: workflows/prevalence.md
+      - Which viruses are unique to a group?: workflows/unique.md
+      - Do communities differ between environments?: workflows/communities.md
+      - Where are viruses detected?: workflows/where.md
+      - Which viruses persist over time?: workflows/persistence.md
+      - How are populations related?: workflows/phylogeny.md
+      - Which viral genes are expressed?: workflows/genomes.md
+      - Are viruses associated with proteins?: workflows/multiomics.md
+      - Are patterns driven by sequencing depth?: workflows/depth.md
+      - Which features remain unclassified?: workflows/unclassified.md
+      - How do populations respond to an exposure?: workflows/exposure.md
+      - Working at scale: workflows/scale.md
+  - Importing data:
+      - Generic tables: importing/tables.md
+      - Pipeline adapters: importing/adapters.md
+      - AnnData, MuData, Zarr: importing/anndata.md
+      - Genomics files: importing/genomics.md
+      - The .vmz workspace: importing/workspace.md
+  - Interactive use:
+      - Explorer UI: interactive/explorer.md
+      - Notebook widget: interactive/notebook.md
+      - Server & endpoints: interactive/server.md
+  - CLI reference: cli.md
+  - JavaScript SDK: js-sdk.md
+  - Extending: extending.md
+  - API reference:
+      - api/index.md
+      - viromosaic: api/viromosaic.md
+      - viromosaic.data: api/data.md
+      - viromosaic.io: api/io.md
+      - viromosaic.pp: api/pp.md
+      - viromosaic.tl: api/tl.md
+      - viromosaic.stats: api/stats.md
+      - viromosaic.pl: api/pl.md
+      - viromosaic.phylo: api/phylo.md
+      - viromosaic.report: api/report.md
+      - viromosaic.dashboard: api/dashboard.md
+      - viromosaic.server: api/server.md
+      - viromosaic.tiles: api/tiles.md
+      - viromosaic.widgets: api/widgets.md
+      - viromosaic.plugins: api/plugins.md
+      - viromosaic.datasets: api/datasets.md
+  - Benchmarks & limitations: limitations.md
+  - Changelog: changelog.md

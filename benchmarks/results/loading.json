@@ -1,0 +1,81 @@
+{
+ "suite": "loading",
+ "environment": {
+  "viromosaic": "0.4.0.dev0",
+  "python": "3.13.12",
+  "numpy": "2.4.3",
+  "scipy": "1.18.0",
+  "pandas": "3.0.5",
+  "platform": "macOS-26.7.3-arm64-arm-64bit-Mach-O",
+  "cpu": "Apple M1 Pro",
+  "cpu_count": 10,
+  "memory_gb": 17.179869184,
+  "date": "2026-11-26T20:29:04+00:00"
+ },
+ "results": [
+  {
+   "samples": 1000,
+   "features": 10000,
+   "nnz": 24655,
+   "format": "TSV (wide)",
+   "file_mb": 20.161801,
+   "seconds": 1.5652693330775946
+  },
+  {
+   "samples": 1000,
+   "features": 10000,
+   "nnz": 24655,
+   "format": "vmz (zip)",
+   "file_mb": 0.200155,
+   "seconds": 0.13926858303602785
+  },
+  {
+   "samples": 1000,
+   "features": 10000,
+   "nnz": 24655,
+   "format": "vmz (directory)",
+   "file_mb": 0.396504,
+   "seconds": 0.011063082958571613
+  },
+  {
+   "samples": 1000,
+   "features": 10000,
+   "nnz": 24655,
+   "format": "H5AD (sparse)",
+   "file_mb": 0.776348,
+   "seconds": 0.01573120802640915
+  },
+  {
+   "samples": 2000,
+   "features": 20000,
+   "nnz": 93397,
+   "format": "TSV (wide)",
+   "file_mb": 80.367199,
+   "seconds": 11.315891833044589
+  },
+  {
+   "samples": 2000,
+   "features": 20000,
+   "nnz": 93397,
+   "format": "vmz (zip)",
+   "file_mb": 0.554915,
+   "seconds": 0.016028666985221207
+  },
+  {
+   "samples": 2000,
+   "features": 20000,
+   "nnz": 93397,
+   "format": "vmz (directory)",
+   "file_mb": 0.943661,
+   "seconds": 0.018427375005558133
+  },
+  {
+   "samples": 2000,
+   "features": 20000,
+   "nnz": 93397,
+   "format": "H5AD (sparse)",
+   "file_mb": 1.844044,
+   "seconds": 0.021075583063066006
+  }
+ ]
+}

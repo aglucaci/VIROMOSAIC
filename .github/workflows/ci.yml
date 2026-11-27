@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python ${{ matrix.python }} (${{ matrix.extras }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.10", extras: "dev" }
+          - { os: ubuntu-latest, python: "3.12", extras: "dev" }
+          - { os: ubuntu-latest, python: "3.13", extras: "dev,all" }
+          - { os: macos-latest, python: "3.13", extras: "dev,all" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ matrix.python }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: npm }
+      - run: npm ci && npm run build
+      - run: pip install -e ".[${{ matrix.extras }}]"
+      - run: python -m pytest -q
+      - run: python scripts/api_snapshot.py
+
+  javascript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Prebuilt bundle is up to date
+        run: |
+          npm run build
+          git diff --exit-code -- src/viromosaic/_assets/viromosaic-gl.js || {
+            echo "::error::src/viromosaic/_assets/viromosaic-gl.js is stale: run 'npm run build' and commit it"; exit 1; }
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -e ".[all]" -r docs/requirements.txt
+      - run: mkdocs build --strict
+
+  benchmarks-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: npm }
+      - run: npm ci && npm run build
+      - run: pip install -e ".[all]"
+      - run: python -m benchmarks --quick
+      - uses: actions/upload-artifact@v4
+        with: { name: benchmark-results, path: benchmarks/results/ }
+
+  wheel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install build && python -m build
+      - name: Wheel contains the assets and schemas
+        run: |
+          python - <<'PY'
+          import glob, zipfile
+          names = zipfile.ZipFile(glob.glob("dist/*.whl")[0]).namelist()
+          for need in ("viromosaic/_assets/viromosaic.js", "viromosaic/_assets/viromosaic-gl.js",
+                       "viromosaic/_schemas/visualization.schema.json"):
+              assert need in names, need
+          print("wheel ok:", len(names), "files")
+          PY

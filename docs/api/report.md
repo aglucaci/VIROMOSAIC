@@ -1,0 +1,3 @@
+# `viromosaic.report`
+
+::: viromosaic.report

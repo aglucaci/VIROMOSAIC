@@ -1,0 +1,11 @@
+# Documentation build (not needed to use VIROMOSAIC).
+#   pip install -r docs/requirements.txt && mkdocs build --strict
+mkdocs>=1.6
+mkdocs-material>=9.5
+mkdocstrings[python]>=0.27
+mkdocstrings-python>=1.12
+# the package's own runtime dependencies, so API pages and examples resolve
+numpy>=1.22
+scipy>=1.8
+pandas>=1.4
+matplotlib>=3.7

@@ -7,6 +7,8 @@ from scipy import stats as _st
 
 from .data.mosaic import MosaicData
 
+__all__ = ["adjust_pvalues", "association", "compare_groups", "permanova"]
+
 
 def adjust_pvalues(p, method: str = "fdr_bh") -> np.ndarray:
     p = np.asarray(p, dtype=float)

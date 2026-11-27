@@ -1,0 +1,761 @@
+{
+ "viromosaic": {
+  "experimental": false,
+  "names": {
+   "Dashboard": {
+    "kind": "class",
+    "members": {
+     "__init__": "method(self, data: 'MosaicData | None' = None, title: 'str' = 'VIROMOSAIC Explorer')",
+     "add": "method(self, fig: 'Figure', position: 'tuple[int, int] | None' = None) -> \"'Dashboard'\"",
+     "figures": "property",
+     "save": "method(self, path) -> 'Path'",
+     "show": "method(self, open_browser: 'bool' = True) -> 'Path'",
+     "to_html": "method(self) -> 'str'"
+    }
+   },
+   "Modality": {
+    "kind": "class",
+    "members": {
+     "__init__": "method(self, name: 'str', X, obs_names, var_names, *, states=None, feature_type: 'str' = 'viral_population', measurement: 'str' = 'read_count', sample_map=None, var: 'pd.DataFrame | None' = None, layer: 'str' = 'raw')",
+     "add_layer": "method(self, name: 'str', X) -> 'None'",
+     "aligned": "method(self, sample_ids, layer: 'str | None' = None) -> \"'Aligned'\"",
+     "copy": "method(self) -> \"'Modality'\"",
+     "dense": "method(self, layer: 'str | None' = None) -> 'np.ndarray'",
+     "is_viral": "property",
+     "layer": "method(self, name: 'str | None' = None) -> 'sp.csr_matrix'",
+     "observed_mask": "method(self) -> 'np.ndarray'",
+     "sample_ids": "property",
+     "shape": "property",
+     "state_array": "method(self) -> 'np.ndarray'",
+     "state_counts": "method(self, layer: 'str | None' = None) -> 'dict[str, int]'",
+     "subset": "method(self, obs=None, var=None) -> \"'Modality'\"",
+     "to_samples": "method(self, sample_ids, layer: 'str | None' = None) -> 'tuple[np.ndarray, np.ndarray]'"
+    }
+   },
+   "MosaicData": {
+    "kind": "class",
+    "members": {
+     "__init__": "method(self, samples: 'pd.DataFrame | None' = None, features: 'pd.DataFrame | None' = None, participants: 'pd.DataFrame | None' = None)",
+     "add_alignment": "method(self, src, name: 'str | None' = None) -> 'str'",
+     "add_annotations": "method(self, gff3) -> 'None'",
+     "add_coverage": "method(self, path, sample: 'str | None' = None, kind: 'str' = 'auto', append: 'bool' = True) -> 'None'",
+     "add_genomes": "method(self, fasta) -> 'None'",
+     "add_metadata": "method(self, table, entity: 'str' = 'sample', key: 'str | None' = None) -> 'None'",
+     "add_modality": "method(self, name: 'str', matrix, *, feature_type: 'str' = 'viral_population', measurement: 'str' = 'read_count', sample_map=None, orientation: 'str' = 'auto', layer: 'str' = 'raw', na_tokens: 'dict | None' = None, var: 'pd.DataFrame | None' = None, make_default: 'bool | None' = None) -> 'Modality'",
+     "add_phylogeny": "method(self, newick, name: 'str' = 'default') -> 'None'",
+     "add_selection": "method(self, hyphy_json, name: 'str | None' = None, *, seqid: 'str | None' = None, gene: 'str | None' = None, offset: 'int' = 1, alignment: 'str | None' = None, codon: 'bool' = True, threshold: 'float | None' = None) -> 'str'",
+     "add_taxonomy": "method(self, table, key: 'str | None' = None) -> 'None'",
+     "add_variants": "method(self, vcf, append: 'bool' = True) -> 'None'",
+     "aggregate": "method(self, rank: 'str | None', modality: 'str | None' = None, layer: 'str | None' = None) -> 'pd.DataFrame'",
+     "apply_selection": "method(self, name: 'str') -> \"'MosaicData'\"",
+     "copy": "method(self) -> \"'MosaicData'\"",
+     "get_sample_values": "method(self, key: 'str', layer: 'str | None' = None) -> 'pd.Series'",
+     "load_selection": "method(self, path_or_obj)",
+     "modality": "method(self, name: 'str | None' = None) -> 'Modality'",
+     "n_features": "property",
+     "n_samples": "property",
+     "obs_table": "method(self) -> 'pd.DataFrame'",
+     "query_samples": "method(self, expr: 'str') -> \"'MosaicData'\"",
+     "save_selection": "method(self, name: 'str', samples=(), features=(), description: 'str' = '', query: 'str' = '') -> 'Selection'",
+     "subset": "method(self, samples=None, features=None) -> \"'MosaicData'\"",
+     "summary": "method(self) -> 'str'",
+     "taxonomy_labels": "method(self, rank: 'str', features=None) -> 'pd.Series'",
+     "taxonomy_ranks": "property",
+     "tree": "method(self, name: 'str | None' = None)",
+     "validate": "method(self, strict: 'bool' = False) -> 'ValidationReport'",
+     "write": "method(self, path, **kw) -> 'None'"
+    }
+   },
+   "ObsState": {
+    "kind": "class",
+    "members": {
+     "label": "property"
+    }
+   },
+   "Selection": {
+    "kind": "class",
+    "members": {
+     "__init__": "method(self, name: 'str', samples: 'list[str]' = <factory>, features: 'list[str]' = <factory>, description: 'str' = '', created: 'str' = <factory>, query: 'str' = '', filter: 'list' = <factory>) -> None",
+     "from_dict": "classmethod(cls, d: 'dict') -> \"'Selection'\"",
+     "to_dict": "method(self) -> 'dict'"
+    }
+   },
+   "ValidationReport": {
+    "kind": "class",
+    "members": {
+     "__init__": "method(self, errors: 'list[str]' = <factory>, warnings: 'list[str]' = <factory>, info: 'list[str]' = <factory>) -> None",
+     "ok": "property"
+    }
+   },
+   "__version__": {
+    "kind": "constant",
+    "type": "str"
+   },
+   "datasets": {
+    "kind": "module"
+   },
+   "explore": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, views: 'list[Figure] | None' = None, groupby: 'str | None' = None, modality: 'str | None' = None, output=None, open_browser: 'bool' = True, serve: 'bool' = False, host: 'str' = '127.0.0.1', port: 'int' = 8765, title: 'str | None' = None) -> 'Path'"
+   },
+   "io": {
+    "kind": "module"
+   },
+   "pl": {
+    "kind": "module"
+   },
+   "plugins": {
+    "kind": "module"
+   },
+   "pp": {
+    "kind": "module"
+   },
+   "read": {
+    "kind": "function",
+    "signature": "(abundance=None, samples=None, *, features=None, taxonomy=None, genomes=None, annotations=None, phylogeny=None, participants=None, modality: 'str' = 'viral', feature_type: 'str' = 'viral_population', measurement: 'str' = 'read_count', orientation: 'str' = 'auto', na_tokens: 'dict | None' = None, sample_key: 'str | None' = None, feature_key: 'str | None' = None) -> 'MosaicData'"
+   },
+   "read_workspace": {
+    "kind": "function",
+    "signature": "(path) -> 'MosaicData'"
+   },
+   "report": {
+    "kind": "module"
+   },
+   "serve": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, host: 'str' = '127.0.0.1', port: 'int' = 8765, open_browser: 'bool' = True, **kw)"
+   },
+   "stats": {
+    "kind": "module"
+   },
+   "tl": {
+    "kind": "module"
+   },
+   "widgets": {
+    "kind": "module"
+   },
+   "write_workspace": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', path, table_format: 'str' = 'auto') -> 'Path'"
+   }
+  }
+ },
+ "viromosaic.dashboard": {
+  "experimental": false,
+  "names": {
+   "Dashboard": {
+    "kind": "class",
+    "members": {
+     "__init__": "method(self, data: 'MosaicData | None' = None, title: 'str' = 'VIROMOSAIC Explorer')",
+     "add": "method(self, fig: 'Figure', position: 'tuple[int, int] | None' = None) -> \"'Dashboard'\"",
+     "figures": "property",
+     "save": "method(self, path) -> 'Path'",
+     "show": "method(self, open_browser: 'bool' = True) -> 'Path'",
+     "to_html": "method(self) -> 'str'"
+    }
+   },
+   "default_views": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', groupby: 'str | None' = None, modality: 'str | None' = None) -> 'list[Figure]'"
+   },
+   "explore": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, views: 'list[Figure] | None' = None, groupby: 'str | None' = None, modality: 'str | None' = None, output=None, open_browser: 'bool' = True, serve: 'bool' = False, host: 'str' = '127.0.0.1', port: 'int' = 8765, title: 'str | None' = None) -> 'Path'"
+   },
+   "guess_groupby": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData') -> 'str | None'"
+   },
+   "serve_directory": {
+    "kind": "function",
+    "signature": "(directory, host: 'str' = '127.0.0.1', port: 'int' = 8765, open_path: 'str | None' = None, block: 'bool' = True)"
+   }
+  }
+ },
+ "viromosaic.data": {
+  "experimental": false,
+  "names": {
+   "Modality": {
+    "kind": "class",
+    "members": {
+     "__init__": "method(self, name: 'str', X, obs_names, var_names, *, states=None, feature_type: 'str' = 'viral_population', measurement: 'str' = 'read_count', sample_map=None, var: 'pd.DataFrame | None' = None, layer: 'str' = 'raw')",
+     "add_layer": "method(self, name: 'str', X) -> 'None'",
+     "aligned": "method(self, sample_ids, layer: 'str | None' = None) -> \"'Aligned'\"",
+     "copy": "method(self) -> \"'Modality'\"",
+     "dense": "method(self, layer: 'str | None' = None) -> 'np.ndarray'",
+     "is_viral": "property",
+     "layer": "method(self, name: 'str | None' = None) -> 'sp.csr_matrix'",
+     "observed_mask": "method(self) -> 'np.ndarray'",
+     "sample_ids": "property",
+     "shape": "property",
+     "state_array": "method(self) -> 'np.ndarray'",
+     "state_counts": "method(self, layer: 'str | None' = None) -> 'dict[str, int]'",
+     "subset": "method(self, obs=None, var=None) -> \"'Modality'\"",
+     "to_samples": "method(self, sample_ids, layer: 'str | None' = None) -> 'tuple[np.ndarray, np.ndarray]'"
+    }
+   },
+   "MosaicData": {
+    "kind": "class",
+    "members": {
+     "__init__": "method(self, samples: 'pd.DataFrame | None' = None, features: 'pd.DataFrame | None' = None, participants: 'pd.DataFrame | None' = None)",
+     "add_alignment": "method(self, src, name: 'str | None' = None) -> 'str'",
+     "add_annotations": "method(self, gff3) -> 'None'",
+     "add_coverage": "method(self, path, sample: 'str | None' = None, kind: 'str' = 'auto', append: 'bool' = True) -> 'None'",
+     "add_genomes": "method(self, fasta) -> 'None'",
+     "add_metadata": "method(self, table, entity: 'str' = 'sample', key: 'str | None' = None) -> 'None'",
+     "add_modality": "method(self, name: 'str', matrix, *, feature_type: 'str' = 'viral_population', measurement: 'str' = 'read_count', sample_map=None, orientation: 'str' = 'auto', layer: 'str' = 'raw', na_tokens: 'dict | None' = None, var: 'pd.DataFrame | None' = None, make_default: 'bool | None' = None) -> 'Modality'",
+     "add_phylogeny": "method(self, newick, name: 'str' = 'default') -> 'None'",
+     "add_selection": "method(self, hyphy_json, name: 'str | None' = None, *, seqid: 'str | None' = None, gene: 'str | None' = None, offset: 'int' = 1, alignment: 'str | None' = None, codon: 'bool' = True, threshold: 'float | None' = None) -> 'str'",
+     "add_taxonomy": "method(self, table, key: 'str | None' = None) -> 'None'",
+     "add_variants": "method(self, vcf, append: 'bool' = True) -> 'None'",
+     "aggregate": "method(self, rank: 'str | None', modality: 'str | None' = None, layer: 'str | None' = None) -> 'pd.DataFrame'",
+     "apply_selection": "method(self, name: 'str') -> \"'MosaicData'\"",
+     "copy": "method(self) -> \"'MosaicData'\"",
+     "get_sample_values": "method(self, key: 'str', layer: 'str | None' = None) -> 'pd.Series'",
+     "load_selection": "method(self, path_or_obj)",
+     "modality": "method(self, name: 'str | None' = None) -> 'Modality'",
+     "n_features": "property",
+     "n_samples": "property",
+     "obs_table": "method(self) -> 'pd.DataFrame'",
+     "query_samples": "method(self, expr: 'str') -> \"'MosaicData'\"",
+     "save_selection": "method(self, name: 'str', samples=(), features=(), description: 'str' = '', query: 'str' = '') -> 'Selection'",
+     "subset": "method(self, samples=None, features=None) -> \"'MosaicData'\"",
+     "summary": "method(self) -> 'str'",
+     "taxonomy_labels": "method(self, rank: 'str', features=None) -> 'pd.Series'",
+     "taxonomy_ranks": "property",
+     "tree": "method(self, name: 'str | None' = None)",
+     "validate": "method(self, strict: 'bool' = False) -> 'ValidationReport'",
+     "write": "method(self, path, **kw) -> 'None'"
+    }
+   },
+   "ObsState": {
+    "kind": "class",
+    "members": {
+     "label": "property"
+    }
+   },
+   "Provenance": {
+    "kind": "class",
+    "members": {
+     "__init__": "method(self, entries: 'list[dict] | None' = None)",
+     "copy": "method(self) -> \"'Provenance'\"",
+     "last": "method(self, step: 'str | None' = None) -> 'dict | None'",
+     "record": "method(self, step: 'str', params: 'dict | None' = None, **extra: 'Any') -> 'dict'",
+     "to_json": "method(self) -> 'str'"
+    }
+   },
+   "Selection": {
+    "kind": "class",
+    "members": {
+     "__init__": "method(self, name: 'str', samples: 'list[str]' = <factory>, features: 'list[str]' = <factory>, description: 'str' = '', created: 'str' = <factory>, query: 'str' = '', filter: 'list' = <factory>) -> None",
+     "from_dict": "classmethod(cls, d: 'dict') -> \"'Selection'\"",
+     "to_dict": "method(self) -> 'dict'"
+    }
+   },
+   "TAXONOMY_RANKS": {
+    "kind": "constant",
+    "type": "list"
+   },
+   "ValidationReport": {
+    "kind": "class",
+    "members": {
+     "__init__": "method(self, errors: 'list[str]' = <factory>, warnings: 'list[str]' = <factory>, info: 'list[str]' = <factory>) -> None",
+     "ok": "property"
+    }
+   }
+  }
+ },
+ "viromosaic.datasets": {
+  "experimental": false,
+  "names": {
+   "BODY_SITES_SVG": {
+    "kind": "constant",
+    "type": "str"
+   },
+   "add_synthetic_genomics": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', n_genomes: 'int' = 3, n_aligned: 'int' = 40, seed: 'int' = 0) -> 'MosaicData'"
+   },
+   "random_tree": {
+    "kind": "function",
+    "signature": "(names, groups, rng, n_clades: 'int' = 24)"
+   },
+   "synthetic": {
+    "kind": "function",
+    "signature": "(n_participants: 'int' = 40, visits: 'int' = 3, n_features: 'int' = 600, sites=('gut', 'oral', 'skin'), seed: 'int' = 0, with_rna: 'bool' = True, with_proteomics: 'bool' = True, missing_rate: 'float' = 0.002) -> 'MosaicData'"
+   },
+   "synthetic_large": {
+    "kind": "function",
+    "signature": "(n_samples: 'int' = 10000, n_features: 'int' = 100000, density: 'float' = 0.005, n_groups: 'int' = 4, missing_rate: 'float' = 0.0001, seed: 'int' = 0) -> 'MosaicData'"
+   }
+  }
+ },
+ "viromosaic.io": {
+  "experimental": false,
+  "names": {
+   "Alignment": {
+    "kind": "class",
+    "members": {
+     "__init__": "method(self, names: 'list[str]', seqs: 'list[str]', alphabet: 'str' = '', annotations: 'dict' = <factory>) -> None",
+     "column_stats": "method(self) -> 'pd.DataFrame'",
+     "length": "property",
+     "subset": "method(self, names) -> 'Alignment'",
+     "to_array": "method(self) -> 'np.ndarray'"
+    }
+   },
+   "HyPhyResult": {
+    "kind": "class",
+    "members": {
+     "__init__": "method(self, method: 'str', sites: 'pd.DataFrame | None' = None, branches: 'pd.DataFrame | None' = None, tests: 'dict' = <factory>, tree: 'str | None' = None, input: 'dict' = <factory>, raw: 'dict' = <factory>) -> None"
+    }
+   },
+   "coverage_windows": {
+    "kind": "function",
+    "signature": "(cov: 'pd.DataFrame', seqid: 'str', length: 'int', window: 'int' = 100, full_coverage: 'bool | dict | None' = None) -> 'pd.DataFrame'"
+   },
+   "from_anndata": {
+    "kind": "function",
+    "signature": "(adata, data: 'MosaicData | None' = None, *, modality: 'str' = 'viral', feature_type: 'str' = 'viral_population', measurement: 'str' = 'read_count', layer: 'str | None' = None, source=None) -> 'MosaicData'"
+   },
+   "parse_taxonomy": {
+    "kind": "function",
+    "signature": "(src, key: 'str | None' = None) -> 'pd.DataFrame'"
+   },
+   "read": {
+    "kind": "function",
+    "signature": "(abundance=None, samples=None, *, features=None, taxonomy=None, genomes=None, annotations=None, phylogeny=None, participants=None, modality: 'str' = 'viral', feature_type: 'str' = 'viral_population', measurement: 'str' = 'read_count', orientation: 'str' = 'auto', na_tokens: 'dict | None' = None, sample_key: 'str | None' = None, feature_key: 'str | None' = None) -> 'MosaicData'"
+   },
+   "read_alignment": {
+    "kind": "function",
+    "signature": "(path, format: 'str' = 'auto') -> 'Alignment'"
+   },
+   "read_bedgraph": {
+    "kind": "function",
+    "signature": "(path, sample: 'str | None' = None) -> 'pd.DataFrame'"
+   },
+   "read_bracken": {
+    "kind": "function",
+    "signature": "(paths_or_dir, data: 'MosaicData | None' = None, modality: 'str' = 'bracken', *, feature_type: 'str' = 'taxon') -> 'MosaicData'"
+   },
+   "read_checkv": {
+    "kind": "function",
+    "signature": "(quality_summary_tsv, data: 'MosaicData | None' = None) -> 'MosaicData'"
+   },
+   "read_coverm": {
+    "kind": "function",
+    "signature": "(path, data: 'MosaicData | None' = None, modality: 'str' = 'viral', measurement: 'str | None' = None, min_covered_fraction: 'float | None' = None, *, method: 'str | None' = None, feature_type: 'str' = 'viral_population') -> 'MosaicData'"
+   },
+   "read_depth": {
+    "kind": "function",
+    "signature": "(path, samples: 'list[str] | None' = None) -> 'pd.DataFrame'"
+   },
+   "read_fasta": {
+    "kind": "function",
+    "signature": "(path) -> 'dict[str, str]'"
+   },
+   "read_genomad": {
+    "kind": "function",
+    "signature": "(virus_summary_tsv, data: 'MosaicData | None' = None) -> 'MosaicData'"
+   },
+   "read_gff3": {
+    "kind": "function",
+    "signature": "(path) -> 'pd.DataFrame'"
+   },
+   "read_h5ad": {
+    "kind": "function",
+    "signature": "(path, *, modality: 'str' = 'viral', feature_type: 'str' = 'viral_population', measurement: 'str' = 'read_count', layer: 'str | None' = None, data: 'MosaicData | None' = None) -> 'MosaicData'"
+   },
+   "read_h5mu": {
+    "kind": "function",
+    "signature": "(path, *, feature_types: 'dict | None' = None, measurements: 'dict | None' = None, default_modality: 'str | None' = None) -> 'MosaicData'"
+   },
+   "read_hyphy": {
+    "kind": "function",
+    "signature": "(path, threshold: 'float | None' = None, method: 'str | None' = None) -> 'HyPhyResult'"
+   },
+   "read_kraken2_report": {
+    "kind": "function",
+    "signature": "(paths_or_dir, data: 'MosaicData | None' = None, rank: 'str' = 'S', viral_only: 'bool' = True, modality: 'str' = 'kraken2', *, count: 'str' = 'clade_reads', feature_type: 'str | None' = None) -> 'MosaicData'"
+   },
+   "read_newick": {
+    "kind": "function",
+    "signature": "(src) -> 'str'"
+   },
+   "read_table": {
+    "kind": "function",
+    "signature": "(src, *, dtype=None, keep_strings: 'bool' = False) -> 'pd.DataFrame'"
+   },
+   "read_vcf": {
+    "kind": "function",
+    "signature": "(path, per_sample: 'bool' = False) -> 'pd.DataFrame'"
+   },
+   "read_vcontact": {
+    "kind": "function",
+    "signature": "(path, data: 'MosaicData | None' = None, *, genome_col: 'str | None' = None, cluster_col: 'str | None' = None, keep_references: 'bool | None' = None) -> 'MosaicData'"
+   },
+   "read_workspace": {
+    "kind": "function",
+    "signature": "(path) -> 'MosaicData'"
+   },
+   "read_zarr": {
+    "kind": "function",
+    "signature": "(path, *, modality: 'str' = 'viral', feature_type: 'str' = 'viral_population', measurement: 'str' = 'read_count', layer: 'str | None' = None, data: 'MosaicData | None' = None) -> 'MosaicData'"
+   },
+   "write_h5mu": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', path) -> 'None'"
+   },
+   "write_workspace": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', path, table_format: 'str' = 'auto') -> 'Path'"
+   }
+  }
+ },
+ "viromosaic.phylo": {
+  "experimental": false,
+  "names": {
+   "Tree": {
+    "kind": "class",
+    "members": {
+     "__init__": "method(self, parent: 'np.ndarray', length: 'np.ndarray', name: 'list', support: 'np.ndarray', comment: 'list' = <factory>) -> None",
+     "children": "method(self) -> 'list[list[int]]'",
+     "collapse": "method(self, min_support: 'float') -> \"'Tree'\"",
+     "depths": "method(self) -> 'np.ndarray'",
+     "descendant_tips": "method(self, node: 'int') -> 'list[str]'",
+     "find": "method(self, name: 'str') -> 'int'",
+     "is_tip": "method(self) -> 'np.ndarray'",
+     "ladderize": "method(self, ascending: 'bool' = True) -> \"'Tree'\"",
+     "layout": "method(self, kind: 'str' = 'rectangular') -> 'dict'",
+     "mrca": "method(self, names) -> 'int'",
+     "n_nodes": "property",
+     "postorder": "method(self) -> 'list[int]'",
+     "preorder": "method(self) -> 'list[int]'",
+     "prune": "method(self, keep) -> \"'Tree'\"",
+     "reroot": "method(self, node: 'int | None' = None, outgroup=None, midpoint: 'bool' = False) -> \"'Tree'\"",
+     "root": "property",
+     "tips": "property",
+     "to_newick": "method(self) -> 'str'"
+    }
+   },
+   "parse_newick": {
+    "kind": "function",
+    "signature": "(text: 'str') -> 'Tree'"
+   },
+   "parse_nexus": {
+    "kind": "function",
+    "signature": "(text: 'str') -> 'dict[str, Tree]'"
+   },
+   "read_tree": {
+    "kind": "function",
+    "signature": "(src) -> 'Tree'"
+   }
+  }
+ },
+ "viromosaic.pl": {
+  "experimental": false,
+  "names": {
+   "Figure": {
+    "kind": "class",
+    "members": {
+     "__init__": "method(self, spec: 'dict', payload: 'dict')",
+     "python_code": "method(self) -> 'str'",
+     "save": "method(self, path, dpi: 'int' = 300, **kw) -> 'Path'",
+     "show": "method(self)",
+     "title": "property",
+     "to_dict": "method(self) -> 'dict'",
+     "to_html": "method(self, title: 'str | None' = None) -> 'str'",
+     "to_json": "method(self, path=None, include_data: 'bool' = True) -> 'str'",
+     "to_matplotlib": "method(self, **kw)",
+     "validate": "method(self) -> 'list[str]'",
+     "view": "property"
+    }
+   },
+   "accumulation": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, groupby: 'str | None' = None, permutations: 'int' = 100, random_state: 'int' = 0, title: 'str | None' = None, height: 'int' = 420) -> 'Figure'"
+   },
+   "alignment": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, name: 'str | None' = None, max_sequences: 'int' = 400, selection: 'str | None' = None, title: 'str | None' = None, height: 'int' = 480) -> 'Figure'"
+   },
+   "anatomy": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, svg, region: 'str' = 'site', value: 'str | None' = None, agg: 'str' = 'mean', cmap: 'str' = 'viridis', region_ids: 'dict | None' = None, title: 'str | None' = None, height: 'int' = 460) -> 'Figure'"
+   },
+   "associations": {
+    "kind": "function",
+    "signature": "(data_or_results, *, key: 'str | None' = None, min_effect_size: 'float' = 0.0, max_qvalue: 'float' = 0.05, title: 'str | None' = None, height: 'int' = 440) -> 'Figure'"
+   },
+   "beta_matrix": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, distance: 'str | None' = None, groupby: 'str | None' = None, cluster: 'bool' = True, annotations=None, cmap: 'str' = 'magma', title: 'str | None' = None, height: 'int' = 560) -> 'Figure'"
+   },
+   "composition": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, layer: 'str' = 'raw', rank: 'str' = 'family', groupby: 'str | None' = None, top_n: 'int' = 10, relative: 'bool' = True, sort_by: 'str | None' = None, title: 'str | None' = None, height: 'int' = 420) -> 'Figure'"
+   },
+   "custom": {
+    "kind": "function",
+    "signature": "(name: 'str', *args, title: 'str | None' = None, height: 'int' = 440, **kwargs) -> 'Figure'"
+   },
+   "detection_timeline": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, features=None, top: 'int' = 30, participant: 'str' = 'participant_id', time: 'str' = 'timepoint', within: 'str | None' = None, groupby: 'str | None' = None, modality: 'str | None' = None, expected_visits=None, title: 'str | None' = None, height: 'int' = 520) -> 'Figure'"
+   },
+   "diversity": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, metric: 'str' = 'shannon', groupby: 'str | None' = None, modality: 'str | None' = None, kind: 'str' = 'box', hover=None, title: 'str | None' = None, height: 'int' = 400) -> 'Figure'"
+   },
+   "embedding": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, basis: 'str' = 'pcoa', color: 'str | None' = None, components=(1, 2), hover=None, cmap: 'str' = 'viridis', point_size: 'float | None' = None, title: 'str | None' = None, height: 'int' = 480) -> 'Figure'"
+   },
+   "genome": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, feature: 'str', window: 'int | None' = None, samples=None, selection: 'str | None' = None, layout: 'str' = 'linear', title: 'str | None' = None, height: 'int' = 460) -> 'Figure'"
+   },
+   "geo_map": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, value: 'str | None' = None, lat: 'str' = 'latitude', lon: 'str' = 'longitude', location: 'str | None' = None, boundaries=None, agg: 'str' = 'mean', cmap: 'str' = 'viridis', title: 'str | None' = None, height: 'int' = 460) -> 'Figure'"
+   },
+   "heatmap": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, layer: 'str | None' = None, groupby: 'str | None' = None, feature_rank: 'str | None' = None, top_features: 'int | None' = None, features=None, samples=None, cluster_samples: 'bool' = True, cluster_features: 'bool' = True, annotations=None, row_annotation: 'str | None' = 'auto', transform: 'str | None' = None, cmap: 'str | None' = None, max_rows: 'int' = 800, max_cols: 'int' = 3000, max_dense_cells: 'float' = 20000000.0, title: 'str | None' = None, height: 'int' = 520) -> 'Figure'"
+   },
+   "modality_comparison": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, x: 'str', y: 'str', x_layer: 'str | None' = None, y_layer: 'str | None' = None, color: 'str | None' = 'auto', max_points: 'int' = 60000, random_state: 'int' = 0, title: 'str | None' = None, height: 'int' = 460) -> 'Figure'"
+   },
+   "phylogeny": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, tree: 'str | None' = None, layout: 'str' = 'rectangular', annotations='auto', groupby: 'str | None' = None, modality: 'str | None' = None, root=None, ladderize: 'bool' = True, min_support: 'float | None' = None, prune_to_data: 'bool' = False, title: 'str | None' = None, height: 'int' = 640) -> 'Figure'"
+   },
+   "prevalence": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, layer: 'str' = 'raw', color: 'str | None' = 'auto', group: 'str | None' = None, groupby: 'str | None' = None, title: 'str | None' = None, height: 'int' = 440) -> 'Figure'"
+   },
+   "rank_abundance": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, groupby: 'str | None' = None, title: 'str | None' = None, height: 'int' = 400) -> 'Figure'"
+   },
+   "rarefaction": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, color: 'str | None' = None, n_points: 'int' = 25, title: 'str | None' = None, height: 'int' = 420) -> 'Figure'"
+   },
+   "scatter": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, x: 'str', y: 'str', color: 'str | None' = None, xlog: 'bool' = False, ylog: 'bool' = False, hover=None, cmap: 'str' = 'viridis', title: 'str | None' = None, height: 'int' = 420) -> 'Figure'"
+   },
+   "tiled_heatmap": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, layer: 'str | None' = None, groupby: 'str | None' = None, transform: 'str | None' = None, cmap: 'str' = 'viridis', endpoint: 'str' = '/api/tiles/main', tile: 'int' = 256, title: 'str | None' = None, height: 'int' = 560) -> 'Figure'"
+   },
+   "trajectories": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, feature: 'str | None' = None, rank: 'str | None' = None, taxon: 'str | None' = None, participant: 'str' = 'participant_id', time: 'str' = 'timepoint', within: 'str | None' = None, groupby: 'str | None' = None, modality: 'str | None' = None, layer: 'str | None' = None, expected_visits=None, summary: 'str | None' = 'median', title: 'str | None' = None, height: 'int' = 420) -> 'Figure'"
+   },
+   "upset": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, groupby: 'str', modality: 'str | None' = None, min_prevalence: 'float' = 0.0, min_samples: 'int' = 1, max_intersections: 'int' = 25, title: 'str | None' = None, height: 'int' = 440) -> 'Figure'"
+   }
+  }
+ },
+ "viromosaic.plugins": {
+  "experimental": false,
+  "names": {
+   "VisualizationPlugin": {
+    "kind": "class",
+    "members": {
+     "__init__": "method(self, name: 'str', builder: 'Callable', required_fields: 'list[str]' = <factory>, js: 'str | None' = None, static: 'Callable | None' = None) -> None"
+    }
+   },
+   "discover_plugins": {
+    "kind": "function",
+    "signature": "(force: 'bool' = False) -> 'dict[str, str]'"
+   },
+   "get_adapter": {
+    "kind": "function",
+    "signature": "(name: 'str') -> 'Callable'"
+   },
+   "get_visualization": {
+    "kind": "function",
+    "signature": "(name: 'str') -> 'VisualizationPlugin'"
+   },
+   "list_plugins": {
+    "kind": "function",
+    "signature": "() -> 'dict'"
+   },
+   "register_adapter": {
+    "kind": "function",
+    "signature": "(name: 'str')"
+   },
+   "register_visualization": {
+    "kind": "function",
+    "signature": "(name: 'str', required_fields=(), js: 'str | None' = None, static: 'Callable | None' = None)"
+   }
+  }
+ },
+ "viromosaic.pp": {
+  "experimental": false,
+  "names": {
+   "NORMALIZATION_METHODS": {
+    "kind": "constant",
+    "type": "tuple"
+   },
+   "detection_threshold": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, min_value: 'float' = 1.0, layer: 'str' = 'raw', covered_fraction: 'pd.DataFrame | None' = None, min_covered_fraction: 'float | None' = None) -> 'int'"
+   },
+   "filter_features": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, min_prevalence: 'float | None' = None, min_samples: 'int | None' = None, min_total: 'float | None' = None, min_length: 'int | None' = None, min_completeness: 'float | None' = None) -> 'list[str]'"
+   },
+   "normalize": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, method: 'str' = 'relative_abundance', layer: 'str' = 'raw', output_layer: 'str | None' = None, pseudocount: 'float' = 0.5, scale: 'float | None' = None, max_dense_cells: 'float' = 50000000.0) -> 'str'"
+   }
+  }
+ },
+ "viromosaic.report": {
+  "experimental": false,
+  "names": {
+   "SECTIONS": {
+    "kind": "constant",
+    "type": "tuple"
+   },
+   "create": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, sections=('overview', 'quality_control', 'taxonomy', 'diversity', 'composition', 'community', 'phylogenetics', 'longitudinal', 'spatial', 'genomics', 'multiomics', 'methods'), output='viromosaic_report.html', title: 'str | None' = None, groupby: 'str | None' = None, modality: 'str | None' = None, rank: 'str | None' = None, author: 'str | None' = None) -> 'Path'"
+   }
+  }
+ },
+ "viromosaic.server": {
+  "experimental": false,
+  "names": {
+   "create_app": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, title: 'str' = 'VIROMOSAIC Explorer', groupby: 'str | None' = None, modality: 'str | None' = None, views=None, cors_origins=None)"
+   },
+   "serve": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, host: 'str' = '127.0.0.1', port: 'int' = 8765, open_browser: 'bool' = True, **kw)"
+   },
+   "served_views": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', groupby: 'str | None' = None, modality: 'str | None' = None)"
+   }
+  }
+ },
+ "viromosaic.stats": {
+  "experimental": false,
+  "names": {
+   "adjust_pvalues": {
+    "kind": "function",
+    "signature": "(p, method: 'str' = 'fdr_bh') -> 'np.ndarray'"
+   },
+   "association": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, x_modality: 'str | None' = None, y_modality: 'str', method: 'str' = 'spearman', x_layer: 'str | None' = None, y_layer: 'str | None' = None, adjust: 'str' = 'fdr_bh', min_pairs: 'int' = 10, x_features=None, y_features=None, key_added: 'str | None' = None, confidence: 'float' = 0.95, max_dense_cells: 'float' = 50000000.0) -> 'pd.DataFrame'"
+   },
+   "compare_groups": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', value: 'str', groupby: 'str', test: 'str' = 'auto') -> 'dict'"
+   },
+   "permanova": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', groupby: 'str', distance: 'str | None' = None, permutations: 'int' = 999, random_state: 'int | None' = 0) -> 'dict'"
+   }
+  }
+ },
+ "viromosaic.tiles": {
+  "experimental": true,
+  "names": {
+   "TILE_COLUMNS": {
+    "kind": "constant",
+    "type": "tuple"
+   },
+   "TilePyramid": {
+    "kind": "class",
+    "members": {
+     "__init__": "method(self, data: 'MosaicData', *, modality: 'str | None' = None, layer: 'str | None' = None, groupby: 'str | None' = None, transform: 'str | None' = None, tile: 'int' = 256, cache_size: 'int' = 512)",
+     "axes": "method(self) -> 'dict'",
+     "axes_arrow": "method(self) -> 'bytes'",
+     "cell_size": "method(self, z: 'int') -> 'int'",
+     "compute": "method(self, z: 'int', x: 'int', y: 'int') -> 'dict'",
+     "meta": "method(self) -> 'dict'",
+     "tile_arrow": "method(self, z: 'int', x: 'int', y: 'int') -> 'bytes'",
+     "tile_count": "method(self, z: 'int') -> 'tuple[int, int]'"
+    }
+   },
+   "table_arrow": {
+    "kind": "function",
+    "signature": "(df: 'pd.DataFrame', index_name: 'str' = 'id') -> 'bytes'"
+   }
+  }
+ },
+ "viromosaic.tl": {
+  "experimental": false,
+  "names": {
+   "ALPHA_METRICS": {
+    "kind": "constant",
+    "type": "tuple"
+   },
+   "BETA_METRICS": {
+    "kind": "constant",
+    "type": "tuple"
+   },
+   "accumulation": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, groupby: 'str | None' = None, permutations: 'int' = 100, random_state: 'int | None' = 0) -> 'pd.DataFrame'"
+   },
+   "alpha_diversity": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, layer: 'str' = 'raw', metrics=('richness', 'shannon', 'simpson')) -> 'pd.DataFrame'"
+   },
+   "beta_diversity": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, layer: 'str | None' = None, metric: 'str' = 'braycurtis', pseudocount: 'float' = 0.5, key_added: 'str | None' = None, max_dense_cells: 'float' = 200000000.0) -> 'str'"
+   },
+   "block_summary": {
+    "kind": "function",
+    "signature": "(values: 'np.ndarray', states: 'np.ndarray', row_bins: 'int', col_bins: 'int') -> 'dict'"
+   },
+   "block_summary_sparse": {
+    "kind": "function",
+    "signature": "(X, S, row_bin: 'np.ndarray', col_bin: 'np.ndarray', row_bins: 'int', col_bins: 'int', row_valid: 'np.ndarray | None' = None) -> 'dict'"
+   },
+   "feature_sets": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, groupby: 'str', modality: 'str | None' = None, min_prevalence: 'float' = 0.0, min_samples: 'int' = 1) -> 'pd.DataFrame'"
+   },
+   "hierarchical_order": {
+    "kind": "function",
+    "signature": "(X: 'np.ndarray', metric: 'str' = 'braycurtis', method: 'str' = 'average') -> 'np.ndarray'"
+   },
+   "intersections": {
+    "kind": "function",
+    "signature": "(membership: 'pd.DataFrame') -> 'pd.DataFrame'"
+   },
+   "pca": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, layer: 'str | None' = None, n_components: 'int' = 10, key_added: 'str' = 'pca', max_dense_cells: 'float' = 20000000.0) -> 'pd.DataFrame'"
+   },
+   "pcoa": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, distance: 'str | None' = None, n_components: 'int' = 5, key_added: 'str' = 'pcoa') -> 'pd.DataFrame'"
+   },
+   "prevalence": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, layer: 'str' = 'raw', groupby: 'str | None' = None, confidence: 'float' = 0.95) -> 'pd.DataFrame'"
+   },
+   "rarefaction": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, layer: 'str' = 'raw', depths=None, n_points: 'int' = 25) -> 'pd.DataFrame'"
+   },
+   "umap": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, distance: 'str | None' = None, n_neighbors: 'int' = 15, min_dist: 'float' = 0.1, random_state: 'int | None' = 42, key_added: 'str' = 'umap') -> 'pd.DataFrame'"
+   }
+  }
+ }
+}

@@ -21,6 +21,8 @@ import pandas as pd
 from .data.mosaic import MosaicData
 from .data.states import ObsState
 
+__all__ = ["TilePyramid", "TILE_COLUMNS", "table_arrow"]
+
 TILE_COLUMNS = ("mean", "max", "prevalence", "n", "missing", "state")
 
 

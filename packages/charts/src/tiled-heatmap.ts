@@ -1,7 +1,7 @@
 import { Deck, OrthographicView } from "@deck.gl/core";
 import { BitmapLayer, PathLayer, SolidPolygonLayer } from "@deck.gl/layers";
 import { colorize, decodeTile, fetchArrow, loadAxes, STATE_RGB, type TileData, type TileMeta } from "@viromosaic/core";
-import { cssVar, fmt, modeButtons, mouse, rgbOf, tipTable, tooltip, type ChartHandle, type ViewHost } from "./common";
+import { cssVar, fmt, modeButtons, mouse, rgbOf, tipTable, tooltip, type ChartHandle, type ViewHost } from "./common.js";
 
 export interface TiledHeatmapPayload {
   /** e.g. "/api/tiles/main" */

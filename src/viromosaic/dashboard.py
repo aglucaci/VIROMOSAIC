@@ -14,6 +14,8 @@ import pandas as pd
 from .data.mosaic import MosaicData
 from .pl.figure import Figure, html_document
 
+__all__ = ["Dashboard", "explore", "default_views", "guess_groupby", "serve_directory"]
+
 GROUP_CANDIDATES = ("site", "sampling_site", "environment", "body_site", "cohort", "group", "condition", "habitat")
 
 

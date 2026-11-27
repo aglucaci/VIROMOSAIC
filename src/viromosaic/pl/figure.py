@@ -52,6 +52,15 @@ def encode(obj):
     return str(obj)
 
 
+def load_schema(name: str) -> dict:
+    """A bundled JSON Schema ("visualization" or "workspace")."""
+    for base in (_ASSETS.parent / "_schemas", _ASSETS.parent.parent.parent / "schemas"):
+        f = base / f"{name}.schema.json"
+        if f.exists():
+            return json.loads(f.read_text())
+    raise FileNotFoundError(f"schema {name!r} not found")
+
+
 def _asset(name: str) -> str:
     return (_ASSETS / name).read_text(encoding="utf-8")
 
@@ -129,6 +138,17 @@ class Figure:
     @property
     def title(self) -> str:
         return self.spec.get("title") or self.view.replace("_", " ").title()
+
+    def validate(self) -> list[str]:
+        """Check ``spec`` against schemas/visualization.schema.json. Returns a list of problems
+        (empty when valid). Uses ``jsonschema`` when installed, else checks required keys."""
+        schema = load_schema("visualization")
+        try:
+            import jsonschema
+        except ImportError:
+            return [f"missing required key {k!r}" for k in schema.get("required", []) if k not in self.spec]
+        v = jsonschema.Draft7Validator(schema)
+        return [f"{'/'.join(map(str, e.path)) or '<root>'}: {e.message}" for e in v.iter_errors(encode(self.spec))]
 
     def to_dict(self) -> dict:
         return {"spec": self.spec, "payload": {k: v for k, v in self.payload.items() if not k.startswith("_")}}

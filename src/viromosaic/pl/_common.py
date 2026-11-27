@@ -15,14 +15,18 @@ UNCLASSIFIED_COLOR = "#D9D9D9"
 MISSING_COLOR = "#F2F2F2"
 
 
+UNCLASSIFIED_SHADES = ["#D9D9D9", "#BFBFBF", "#E8E8E8", "#A6A6A6", "#CCCCCC", "#F0F0F0"]
+
+
 def category_colors(categories) -> list[str]:
-    out, k = [], 0
+    out, k, u = [], 0, 0
     for c in categories:
         s = str(c)
         if s == "Other":
             out.append(OTHER_COLOR)
         elif s.startswith("Unclassified"):
-            out.append(UNCLASSIFIED_COLOR)
+            out.append(UNCLASSIFIED_SHADES[u % len(UNCLASSIFIED_SHADES)])   # distinct greys, still "unclassified"
+            u += 1
         else:
             out.append(CATEGORICAL[k % len(CATEGORICAL)])
             k += 1

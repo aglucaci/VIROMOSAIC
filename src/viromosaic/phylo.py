@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+__all__ = ["Tree", "parse_newick", "parse_nexus", "read_tree"]
+
 
 @dataclass
 class Tree:

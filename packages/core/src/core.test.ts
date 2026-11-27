@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { colorize, decodePayload, lut, SelectionBus } from "./index";
+import { colorize, decodePayload, lut, SelectionBus } from "./index.js";
 
 describe("SelectionBus", () => {
   it("replaces, adds, toggles and undoes", () => {
