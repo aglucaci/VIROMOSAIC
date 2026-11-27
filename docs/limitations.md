@@ -5,29 +5,29 @@
 Benchmark code lives in
 [`benchmarks/`](https://github.com/aglucaci/VIROMOSAIC/tree/main/benchmarks).
 
-**Core scalability** (`benchmarks/scale.py`). As reported in the README:
-`python benchmarks/scale.py 10000 100000 0.005` on a laptop builds a synthetic matrix of
-**10,000 samples × 100,000 features** (2.2 M non-zero cells; 8 GB if it were dense). All 15
-benchmarked operations — validation, `state_counts`, alpha diversity, prevalence by group,
-relative-abundance normalisation, aggregation to family, composition, heatmap of the top 200
-features, full multiscale heatmap, accumulation (20 permutations), UpSet, rank–abundance,
-Jaccard on 2,000 samples, sparse PCA and feature filtering — finished in **under 1 s each,
-with 0.9 GB peak memory** (process-wide peak RSS).
-
-```bash
-python benchmarks/scale.py 10000 100000 0.005    # samples, features, density
-```
-
-The script prints wall time and peak resident memory per step. Peak RSS is process-wide, so
-it only increases through the run. Timings depend on hardware; re-run it on yours.
-
-**Benchmark suite.** For 1.0 a broader suite is being added (`python -m benchmarks
-[--quick]`, results in
+Benchmark code lives in `benchmarks/`; run the suite with `python -m benchmarks`
+(`--quick` for a fast smoke run). It writes
 [`benchmarks/RESULTS.md`](https://github.com/aglucaci/VIROMOSAIC/blob/main/benchmarks/RESULTS.md)
-with the machine, library versions and raw JSON): scaling with dataset size, loading time per
-input format, how much information block aggregation preserves, Python ↔ browser
-reproducibility, and a browser rendering harness (`benchmarks/rendering/`). Refer to that file
-for its measured numbers rather than to this page.
+with the machine, library versions and raw JSON. Recorded on an Apple M1 Pro laptop:
+
+- **Scaling.** At 10,000 samples × 100,000 features (2.1 M non-zero cells; 8 GB if it were
+  dense), every benchmarked operation (normalisation, alpha diversity, prevalence by group,
+  aggregation to family, filtering, Jaccard on ≤ 2,000 samples, sparse PCA, accumulation,
+  top-200 and full multiscale heatmaps) finished in under 1 s, with at most ~560 MB peak
+  memory per operation.
+- **Loading.** `.vmz` workspaces and H5AD load roughly 500× faster than the same data as a
+  wide TSV.
+- **Aggregation.** With a plain block mean, 95–100% of rare, strongly detected cells become
+  invisible at 2 × 2 blocks or coarser; block max and prevalence keep all of them visible.
+- **Reproducibility.** Data sent from Python decodes bit-for-bit in the browser, and 200 of
+  200 random explorer filters select the same samples as the equivalent pandas query.
+- **Rendering** (`benchmarks/rendering/`). The Canvas scatter costs ~12.6 ms of script time
+  per zoom step at 10⁵ points; WebGL costs ~0.5 ms up to 10⁶ points. Frame rates were
+  measured in an embedded browser capped near 30 fps, so only script times are reported.
+
+The older single-script benchmark (`python benchmarks/scale.py 10000 100000 0.005`) is kept;
+it reports process-wide peak RSS (0.9 GB for the same size), which only increases through
+the run. Timings depend on hardware; re-run on yours.
 
 These docs make no performance claims beyond the measurements above.
 
@@ -66,8 +66,8 @@ From the README and roadmap, plus what was observed while writing these docs.
   hand-written fixtures; SLAC, BUSTED variants, aBSREL rate classes and RELAX key names are
   partly assumed.
 - AnnData has no observation states: on import, NaN → missing and everything else is
-  observed. `read_h5mu` currently also registers non-sample assay ids as extra samples
-  ([known issue](importing/anndata.md#mudata-round-trip)).
+  observed. `read_h5mu` maps assays back to samples through each modality's `sample_id`
+  column; files without one treat each assay id as a sample.
 
 ### Views
 
@@ -76,7 +76,8 @@ From the README and roadmap, plus what was observed while writing these docs.
 - The anatomy view has no in-browser PNG button; its static export shows region values as
   bars, not the SVG.
 - The tiled heatmap has no static export.
-- All `Unclassified …` taxa share one colour in composition views.
+- `Unclassified …` groups get distinct grey shades in composition views, which are harder
+  to tell apart than the categorical palette when there are many of them.
 
 ### Interactive
 

@@ -27,7 +27,8 @@ print(fig.spec["provenance"])
 `value` accepts any sample-level key (a metadata column, `"richness"`,
 `"viral_rna:vOTU_00012"`, an embedding axis) aggregated with `agg` (`"mean"` by default;
 any pandas reduction name such as `"median"` or `"max"`), or `"detection:<feature>"` for
-the detection rate of a feature of the **default** modality, where non-observed and
+the detection rate of a feature of the **default** modality (or
+`"detection:<modality>:<feature>"` for another one), where non-observed and
 not-assayed samples are excluded from the rate. Locations are grouped by rounded
 coordinates, or by a metadata column with `location=`.
 
@@ -57,8 +58,9 @@ print(fig.spec["notes"])
 *Synthetic data. The static export draws one bar per region with its aggregated value; the SVG itself (here the illustrative schematic `vm.datasets.BODY_SITES_SVG`) is drawn only in the interactive HTML view.*
 
 `value` is resolved with `data.get_sample_values`, so it can be a metadata column,
-diversity column or a feature (`"viral_dna:vOTU_00012"` gives mean abundance).
-`"detection:<feature>"` is supported by `geo_map` only. Regions without a matching SVG
+diversity column, a feature (`"viral_dna:vOTU_00012"` gives mean abundance) or
+`"detection:<feature>"` / `"detection:<modality>:<feature>"` (detection rate per region,
+excluding non-observed and not-assayed samples). Regions without a matching SVG
 element are listed in the notes.
 
 ## Interpretation caveats
