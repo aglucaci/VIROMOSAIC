@@ -28,7 +28,11 @@ export interface ScatterPayload {
   hover?: Record<string, unknown[]>;
   size?: number | null;
   hline?: number | null;
+  /** log axes: where zeros are drawn (a 'not detected' line); absent = zeros are not drawn */
+  x_floor?: number | null; y_floor?: number | null;
 }
+
+const logPos = (v: number, floor?: number | null) => (v > 0 ? Math.log10(v) : floor && v === 0 ? Math.log10(floor) : NaN);
 
 const M = { l: 62, r: 14, t: 8, b: 44 };
 
@@ -55,8 +59,8 @@ export class ScatterGL implements ChartHandle {
     this.pos = new Float32Array(n * 2);
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (let i = 0; i < n; i++) {
-      const x = p.xlog ? (p.x[i] > 0 ? Math.log10(p.x[i]) : NaN) : p.x[i];
-      const y = p.ylog ? (p.y[i] > 0 ? Math.log10(p.y[i]) : NaN) : p.y[i];
+      const x = p.xlog ? logPos(p.x[i], p.x_floor) : p.x[i];
+      const y = p.ylog ? logPos(p.y[i], p.y_floor) : p.y[i];
       this.pos[2 * i] = x; this.pos[2 * i + 1] = y;
       if (Number.isFinite(x) && Number.isFinite(y)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     }
@@ -182,6 +186,22 @@ export class ScatterGL implements ChartHandle {
       const y = M.t + h - ((p.hline - v.y0) / (v.y1 - v.y0)) * h;
       g.setLineDash([4, 4]); g.beginPath(); g.moveTo(M.l, y); g.lineTo(M.l + w, y); g.stroke(); g.setLineDash([]);
     }
+    g.save(); g.setLineDash([2, 3]); g.font = `10px ${cssVar("--vm-font", "sans-serif")}`;
+    if (p.xlog && p.x_floor) {
+      const x = M.l + ((Math.log10(p.x_floor) - v.x0) / (v.x1 - v.x0)) * w;
+      if (x >= M.l && x <= M.l + w) {
+        g.beginPath(); g.moveTo(x, M.t); g.lineTo(x, M.t + h); g.stroke();
+        g.save(); g.translate(x + 3, M.t + 4); g.rotate(Math.PI / 2); g.textAlign = "left"; g.textBaseline = "bottom"; g.fillText("not detected", 0, 0); g.restore();
+      }
+    }
+    if (p.ylog && p.y_floor) {
+      const y = M.t + h - ((Math.log10(p.y_floor) - v.y0) / (v.y1 - v.y0)) * h;
+      if (y >= M.t && y <= M.t + h) {
+        g.beginPath(); g.moveTo(M.l, y); g.lineTo(M.l + w, y); g.stroke();
+        g.textAlign = "right"; g.textBaseline = "bottom"; g.fillText("not detected", M.l + w - 4, y - 2);
+      }
+    }
+    g.restore();
     g.fillStyle = cssVar("--vm-fg", "#1f2328"); g.textAlign = "center"; g.textBaseline = "bottom";
     g.fillText(p.xlabel, M.l + w / 2, M.t + h + 34);
     g.save(); g.translate(M.l - 46, M.t + h / 2); g.rotate(-Math.PI / 2); g.textBaseline = "top"; g.fillText(p.ylabel, 0, 0); g.restore();

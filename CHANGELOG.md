@@ -28,6 +28,11 @@ follow [semantic versioning](https://semver.org) from 1.0.0. See [API_STABILITY.
 - Workspaces with a newer major format version are refused with a clear message.
 
 ### Fixed
+- `vm.pl.modality_comparison` no longer drops pairs detected in only one modality. Their zero
+  has no place on a log axis, so every renderer (Canvas, WebGL, static) now draws them on a
+  'not detected' line (`x_floor` / `y_floor` in the payload) and the notes count them. In a
+  capture-vs-shotgun example this was 60% of the points. The RNA/DNA caveat is shown only for
+  RNA vs DNA modalities.
 - `@viromosaic/*` packages emitted extensionless ESM imports and could not be imported by Node;
   relative imports now carry `.js`.
 - The renderer's payload decoder turned typed arrays passed by JavaScript callers into plain

@@ -161,9 +161,15 @@ def _to_rgb(c):
 
 
 def _scatter(ax, p):
-    x, y = np.asarray(p["x"], float), np.asarray(p["y"], float)
+    x, y = np.array(p["x"], float), np.array(p["y"], float)      # copies: zeros are moved below
     c, legend = _colors(p.get("color"), len(x))
     s = p.get("size") or (14 if len(x) < 2000 else max(3.0, 30000 / len(x)))
+    floors = {}
+    for k, v in (("x", x), ("y", y)):
+        fl = p.get(f"{k}_floor")
+        if p.get(f"{k}log") and fl:              # zeros go on a 'not detected' line
+            v[v == 0] = fl
+            floors[k] = fl
     ok = np.isfinite(x) & np.isfinite(y)
     if p.get("xlog"):
         ok &= x > 0
@@ -177,6 +183,14 @@ def _scatter(ax, p):
         ax.set_yscale("log")
     if p.get("hline") is not None:
         ax.axhline(p["hline"], color="#888", lw=0.8, ls="--")
+    if "x" in floors:
+        ax.axvline(floors["x"], color="#999", lw=0.7, ls=":", zorder=0)
+        ax.annotate("not detected", (floors["x"], 1), xycoords=("data", "axes fraction"), xytext=(3, -3),
+                    textcoords="offset points", rotation=-90, va="top", ha="left", fontsize=6, color="#777")
+    if "y" in floors:
+        ax.axhline(floors["y"], color="#999", lw=0.7, ls=":", zorder=0)
+        ax.annotate("not detected", (1, floors["y"]), xycoords=("axes fraction", "data"), xytext=(-3, 2),
+                    textcoords="offset points", ha="right", va="bottom", fontsize=6, color="#777")
     if p.get("equal_aspect"):
         ax.set_aspect("equal", adjustable="datalim")
     ax.set_xlabel(p["xlabel"])

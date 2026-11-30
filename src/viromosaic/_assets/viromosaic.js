@@ -197,6 +197,20 @@
   }
 
   // ============================================================== SCATTER
+  function floorLines(c, b, view, p) {
+    const fx = p.xlog && p.x_floor ? Math.log10(p.x_floor) : null, fy = p.ylog && p.y_floor ? Math.log10(p.y_floor) : null;
+    if (fx === null && fy === null) return;
+    c.save(); c.setLineDash([2, 3]); c.strokeStyle = css("--vm-axis"); c.fillStyle = css("--vm-muted");
+    c.font = "10px " + css("--vm-font");
+    if (fx !== null) { const xx = b.x + (fx - view.x0) / (view.x1 - view.x0) * b.w;
+      if (xx >= b.x && xx <= b.x + b.w) { c.beginPath(); c.moveTo(xx, b.y); c.lineTo(xx, b.y + b.h); c.stroke();
+        c.save(); c.translate(xx + 3, b.y + 4); c.rotate(Math.PI / 2); c.textBaseline = "bottom"; c.fillText("not detected", 0, 0); c.restore(); } }
+    if (fy !== null) { const yy = b.y + b.h - (fy - view.y0) / (view.y1 - view.y0) * b.h;
+      if (yy >= b.y && yy <= b.y + b.h) { c.beginPath(); c.moveTo(b.x, yy); c.lineTo(b.x + b.w, yy); c.stroke();
+        c.textAlign = "right"; c.textBaseline = "bottom"; c.fillText("not detected", b.x + b.w - 4, yy - 2); } }
+    c.restore();
+  }
+
   function scatterView(ctx0) {
     const { fig, wrap, head, legend, bus } = ctx0, p = fig.payload, n = p.x.length;
     const H = fig.spec.height || 460, M = { l: 62, r: 14, t: 8, b: 44 };
@@ -204,7 +218,9 @@
     const sid = i => p.entity === "sample" ? p.ids[i] : p.entity === "pair" ? p.sample_ids[i] : null;
     const fid = i => p.entity === "feature" ? p.ids[i] : p.entity === "pair" ? p.feature_ids[i] : null;
     const ok = i => p.entity === "feature" || bus.allowed(sid(i));
-    const tx = v => p.xlog ? (v > 0 ? Math.log10(v) : NaN) : v, ty = v => p.ylog ? (v > 0 ? Math.log10(v) : NaN) : v;
+    // on a log axis a zero has no position: draw it on a 'not detected' line at x_floor / y_floor when given
+    const lg = (v, fl) => v > 0 ? Math.log10(v) : (fl && v === 0 ? Math.log10(fl) : NaN);
+    const tx = v => p.xlog ? lg(v, p.x_floor) : v, ty = v => p.ylog ? lg(v, p.y_floor) : v;
     const X = new Float32Array(n), Y = new Float32Array(n);
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (let i = 0; i < n; i++) { X[i] = tx(p.x[i]); Y[i] = ty(p.y[i]);
@@ -236,6 +252,7 @@
       drawAxes(c, b, view, { xlog: p.xlog, ylog: p.ylog, xlabel: p.xlabel, ylabel: p.ylabel });
       if (p.hline !== undefined && p.hline !== null) { const yy = b.y + b.h - (p.hline - view.y0) / (view.y1 - view.y0) * b.h;
         c.save(); c.setLineDash([4, 4]); c.strokeStyle = css("--vm-axis"); c.beginPath(); c.moveTo(b.x, yy); c.lineTo(b.x + b.w, yy); c.stroke(); c.restore(); }
+      floorLines(c, b, view, p);
       c.save(); c.beginPath(); c.rect(b.x, b.y, b.w, b.h); c.clip();
       const rel = relevant(), sel = [];
       grid = new Map(); const G = 8;

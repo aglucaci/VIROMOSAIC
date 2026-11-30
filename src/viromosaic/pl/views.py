@@ -601,14 +601,23 @@ def modality_comparison(data: MosaicData, *, x: str, y: str, x_layer: str | None
         ok &= (np.asarray(AX.S[si, fi]).ravel() == 0) & (np.asarray(AY.S[si, fi]).ravel() == 0)
     si, fi = si[ok], fi[ok]
     n_all = len(si)
+    xv_all = np.asarray(AX.X[si, fi]).ravel()
+    yv_all = np.asarray(AY.X[si, fi]).ravel()
+    n_only_x, n_only_y = int(((xv_all > 0) & (yv_all == 0)).sum()), int(((xv_all == 0) & (yv_all > 0)).sum())
     notes = []
+    if n_only_x or n_only_y:
+        notes.append(f"{n_only_y:,} pairs detected only in {y} are drawn on the 'not detected' line at the left; "
+                     f"{n_only_x:,} detected only in {x} on the line at the bottom (a zero has no place on a log axis).")
     if n_all > max_points:
         rng = np.random.default_rng(random_state)
         k = rng.choice(n_all, max_points, replace=False)
         si, fi = si[k], fi[k]
         notes.append(f"Random subsample of {max_points:,} of {n_all:,} pairs (random_state={random_state}).")
-    notes.append("Axes compare measurements; an RNA/DNA ratio is not by itself a measure of viral activity — "
-                 "library preparation, normalisation and detection sensitivity differ between modalities.")
+    notes.append("Axes compare two assays of the same samples; library preparation, normalisation and detection "
+                 "sensitivity differ between them, so a difference is not by itself a biological difference.")
+    names = f"{x} {y}".lower()
+    if "rna" in names and "dna" in names:
+        notes.append("An RNA/DNA ratio is not by itself a measure of viral activity.")
     fids = common[fi]
     if color == "auto":
         color = "family" if "family" in data.taxonomy_ranks else None
@@ -628,15 +637,26 @@ def modality_comparison(data: MosaicData, *, x: str, y: str, x_layer: str | None
             "provenance": provenance_rows(x=f"{x} ({layer_description(data, x, x_layer)})",
                                           y=f"{y} ({layer_description(data, y, y_layer)})",
                                           matched_on="sample_id", shared_features=f"{len(common):,}",
-                                          pairs=f"{n_all:,} observed in both"),
+                                          pairs=f"{n_all:,} observed in both",
+                                          detected_in_one_only=f"{n_only_x:,} {x} only, {n_only_y:,} {y} only"),
             "notes": notes}
+    xv = np.asarray(AX.X[si, fi]).ravel().astype(np.float32)
+    yv = np.asarray(AY.X[si, fi]).ravel().astype(np.float32)
     payload = {"entity": "pair", "ids": [f"{a}|{b}" for a, b in zip(sids[si], fids)],
-               "sample_ids": list(sids[si]), "feature_ids": list(fids),
-               "x": np.asarray(AX.X[si, fi]).ravel().astype(np.float32),
-               "y": np.asarray(AY.X[si, fi]).ravel().astype(np.float32),
+               "sample_ids": list(sids[si]), "feature_ids": list(fids), "x": xv, "y": yv,
                "xlabel": f"{x} ({x_layer})", "ylabel": f"{y} ({y_layer})", "xlog": True, "ylog": True,
-               "color": col, "hover": hover}
+               "x_floor": log_floor(xv_all), "y_floor": log_floor(yv_all), "color": col, "hover": hover}
     return Figure(spec, payload)
+
+
+def log_floor(values) -> float | None:
+    """Where to draw zeros on a log axis: one decade below the smallest positive value
+    (rounded down to a power of ten). ``None`` when there is no zero to place."""
+    v = np.asarray(values, dtype=float)
+    pos = v[np.isfinite(v) & (v > 0)]
+    if not (v == 0).any() or not len(pos):
+        return None
+    return float(10.0 ** (np.floor(np.log10(pos.min())) - 1))
 
 
 # ================================================================ associations

@@ -113,3 +113,27 @@ def test_cli_end_to_end(small_tables, tmp_path, capsys):
 def test_cli_demo(tmp_path):
     assert main(["demo", "-o", str(tmp_path / "demo.vmz")]) == 0
     assert vm.read(tmp_path / "demo.vmz").n_samples > 0
+
+
+def test_modality_comparison_keeps_single_assay_detections(tmp_path):
+    """A pair detected by one assay only has a zero on a log axis; it must still be drawn
+    (on a 'not detected' line), not silently dropped."""
+    import numpy as np
+    import pandas as pd
+
+    ids = [f"S{i}" for i in range(4)]
+    a = pd.DataFrame({"f1": [1.0, 2.0, 0.0, 5.0], "f2": [0.0, 0.0, 3.0, 4.0]}, index=ids)
+    b = pd.DataFrame({"f1": [10.0, 0.0, 0.0, 50.0], "f2": [7.0, 0.0, 0.0, 40.0]}, index=ids)
+    d = vm.MosaicData(samples=pd.DataFrame(index=pd.Index(ids, name="sample_id")))
+    d.add_modality("shotgun", a, orientation="samples_by_features")
+    d.add_modality("capture", b, orientation="samples_by_features")
+    fig = vm.pl.modality_comparison(d, x="shotgun", y="capture", color=None)
+    x, y = np.asarray(fig.payload["x"]), np.asarray(fig.payload["y"])
+    assert len(x) == 6                                         # every pair positive in either assay
+    assert ((x > 0) & (y == 0)).sum() == 2 and ((x == 0) & (y > 0)).sum() == 1
+    assert fig.payload["x_floor"] == 0.1 and fig.payload["y_floor"] == 0.1   # a decade below min positive
+    assert any("not detected" in n for n in fig.spec["notes"])
+    assert not any("RNA/DNA" in n for n in fig.spec["notes"])  # only for RNA vs DNA modalities
+    fig.save(tmp_path / "mc.png")
+    # the static renderer must not modify the payload while placing zeros
+    assert (np.asarray(fig.payload["x"]) == x).all()

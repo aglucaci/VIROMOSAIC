@@ -26,10 +26,12 @@ print(fig.spec["renderer"], fig.spec["notes"])
 
 ![Viral DNA vs RNA, one point per sample × vOTU](../assets/figures/dna_vs_rna.png)
 
-*Synthetic data. One point per sample × vOTU observed in both modalities with a positive value in either; RNA-genome viruses were given extra RNA signal by construction.*
+*Synthetic data. One point per sample × vOTU observed in both modalities with a positive value in either (detections in one modality only sit on the dotted lines); RNA-genome viruses were given extra RNA signal by construction.*
 
 Only pairs observed in both modalities are plotted (samples whose RNA was not assayed drop
-out). Above 60,000 pairs a random subsample is drawn (`max_points`, `random_state`; noted in
+out). A pair detected in one modality but not the other has a zero, which has no position on a
+log axis; it is drawn on a dotted *not detected* line one decade below the smallest value, and
+the notes give how many pairs sit on each line. Above 60,000 pairs a random subsample is drawn (`max_points`, `random_state`; noted in
 the figure), and above 20,000 points the view uses the WebGL renderer in HTML.
 
 ## Gene level: the genome browser
