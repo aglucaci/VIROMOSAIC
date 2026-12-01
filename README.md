@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/aglucaci/VIROMOSAIC/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aglucaci/VIROMOSAIC/actions/workflows/ci.yml)
 [![docs](https://github.com/aglucaci/VIROMOSAIC/actions/workflows/docs.yml/badge.svg?branch=main)](https://aglucaci.github.io/VIROMOSAIC/)
+[![license](https://img.shields.io/github/license/aglucaci/VIROMOSAIC)](LICENSE)
 
 **Scalable and interpretable visual analytics for viral metagenomics and metatranscriptomics.**
 
