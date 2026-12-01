@@ -1,5 +1,7 @@
 # VIROMOSAIC
 
+[![docs](https://github.com/aglucaci/VIROMOSAIC/actions/workflows/docs.yml/badge.svg?branch=main)](https://aglucaci.github.io/VIROMOSAIC/)
+
 **Scalable and interpretable visual analytics for viral metagenomics and metatranscriptomics.**
 
 VIROMOSAIC takes the output of any viral discovery pipeline (an abundance matrix plus whatever
