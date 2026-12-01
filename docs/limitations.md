@@ -71,6 +71,12 @@ From the README and roadmap, plus what was observed while writing these docs.
 
 ### Views
 
+- `embedding3d`, `modality_comparison3d`, `trajectories3d` and `prevalence3d` draw on Canvas 2D:
+  smooth to a few tens of thousands of points (`max_points` defaults to 30,000). `geo_map3d`,
+  `coverage3d`, `embedding_terrain` and `phylogeny3d` need WebGL in the browser (the page shows a
+  message without it). Static 3D panels use matplotlib's `mplot3d`, which sorts whole objects
+  rather than faces, so overlapping bars or surfaces can be drawn in the wrong order; the 2D
+  panel beside them is exact.
 - Trees render with Canvas 2D (comfortable to ~2 × 10⁴ tips). phyloXML import, a WebGL tree
   for > 10⁵ tips, synteny/dot plots and full-height sequence logos are not built.
 - The anatomy view has no in-browser PNG button; its static export shows region values as
@@ -88,6 +94,11 @@ From the README and roadmap, plus what was observed while writing these docs.
 
 ### Statistics
 
+- Virus set enrichment: the curated pathogen / commensal lists are family level and coarse (most
+  members of some pathogen-containing families never infect people; Retroviridae hits are often
+  endogenous). Permutation p-values cannot go below about 2 / `n_perm`, and with few samples per
+  group the number of distinct relabellings caps them further (a warning says so). Covariates
+  are handled only by stratified permutation (`strata=`), not by regression.
 - Associations are pairwise correlations (Spearman/Pearson) with FDR control; no covariates,
   random effects or compositional models. PERMANOVA is one-way without strata. Correlations are
   not causal.

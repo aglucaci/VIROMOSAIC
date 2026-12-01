@@ -16,6 +16,28 @@ follow [semantic versioning](https://semver.org) from 1.0.0. See [API_STABILITY.
   Python↔browser reproducibility, plus a browser rendering harness (`benchmarks/rendering/`).
 - Documentation site (MkDocs) organised by research question; CI for tests, JS, docs, wheel and
   benchmark smoke runs.
+- 3D views on one rotatable `scene3d` renderer: `vm.pl.embedding3d` (three embedding
+  components), `vm.pl.modality_comparison3d` (three assays; zeros on 'not detected' planes),
+  `vm.pl.trajectories3d` (one ribbon per site over time; gaps are not zeros) and
+  `vm.pl.prevalence3d` (feature × group detection rates as bars). Browser: drag rotates, wheel
+  zooms, XY/XZ/YZ buttons give exact 2D projections, linked selection. Static export: a 3D view
+  plus its 2D counterpart. Gallery in `examples/gallery_3d/`.
+- WebGL 3D scenes (deck.gl 9.4, lit): `vm.pl.geo_map3d` (columns over a map; base disc = number
+  of samples), `vm.pl.coverage3d` (read-depth landscape along a genome; samples without a track
+  are left out, groups separated), `vm.pl.embedding_terrain` (kernel-smoothed detection or
+  abundance over a 2D embedding; holes where samples are too sparse) and `vm.pl.phylogeny3d`
+  (circular tree with a column per tip). Browser: orbit controls, Top/Front/Side orthographic
+  views, hover, linked selection. Static export: the 3D scene plus the exact view from above.
+
+- Virus set enrichment (`vm.enrich`), GSEA adapted to viromes: `virus_sets` (curated
+  pathogen / commensal eukaryotic / phage / plant split at family level, or sets from any
+  annotation such as predicted host), `gsea` (two groups, cohort vs cohort, paired within
+  people, stratified permutation), `gsea_contrasts`, per-sample scores `score_samples`
+  (competitive rank/share or self-contained level/detected) with `compare_scores` and
+  person-to-person `compare_samples`. Observed cells only; `transform="auto"` avoids CLR
+  closure on depth-normalised data. Views `vm.pl.gsea_plot`, `enrichment_map`, `score_matrix`,
+  `set_scores`; synthetic data with planted effects `vm.datasets.synthetic_cohorts`; example in
+  `examples/virus_set_enrichment/`.
 
 ### Changed
 - `vm.pl.heatmap(dense_limit=)` → `max_dense_cells=` (old name deprecated, removed in 2.0).
@@ -28,6 +50,8 @@ follow [semantic versioning](https://semver.org) from 1.0.0. See [API_STABILITY.
 - Workspaces with a newer major format version are refused with a clear message.
 
 ### Fixed
+- The `typecheck` npm script (used by CI) passed `--noEmit` to `tsc -b`, which TypeScript refuses
+  for referenced projects, so it always failed; it now type-checks in build mode.
 - `vm.pl.modality_comparison` no longer drops pairs detected in only one modality. Their zero
   has no place on a log axis, so every renderer (Canvas, WebGL, static) now draws them on a
   'not detected' line (`x_floor` / `y_floor` in the payload) and the notes count them. In a

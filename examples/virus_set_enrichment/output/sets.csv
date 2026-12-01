@@ -1,0 +1,10 @@
+set,size,examples,rule
+bacteriophages,185,"vOTU_0089, vOTU_0090, vOTU_0091, vOTU_0092 …","class in PHAGE_CLASSES, a phage family, or a predicted bacterial host"
+unclassified,60,"vOTU_0299, vOTU_0300, vOTU_0301, vOTU_0302 …",no family and no phage evidence
+pathogen families,50,"vOTU_0001, vOTU_0002, vOTU_0003, vOTU_0004 …",family in HUMAN_PATHOGEN_FAMILIES (families containing recognised human pathogens)
+commensal eukaryotic,38,"vOTU_0051, vOTU_0052, vOTU_0053, vOTU_0054 …","family in HUMAN_COMMENSAL_FAMILIES (Anelloviridae, Redondoviridae)"
+plant (dietary),25,"vOTU_0274, vOTU_0275, vOTU_0276, vOTU_0277 …",family in PLANT_VIRUS_FAMILIES
+Bacteroides phages,70,"vOTU_0089, vOTU_0090, vOTU_0091, vOTU_0092 …",
+Faecalibacterium phages,30,"vOTU_0159, vOTU_0160, vOTU_0161, vOTU_0162 …",
+Escherichia phages,25,"vOTU_0189, vOTU_0190, vOTU_0191, vOTU_0192 …",
+Bifidobacterium phages,20,"vOTU_0214, vOTU_0215, vOTU_0216, vOTU_0217 …",

@@ -1230,10 +1230,353 @@
     return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c, filterable: false };
   }
 
+  // ============================================================== 3D SCENE
+  // One renderer for rotatable points, bars and lines. Orthographic in the XY/XZ/YZ presets
+  // (exact 2D projections), mild perspective while rotating. Painter's algorithm on Canvas 2D.
+  function sceneView(ctx0) {
+    const { fig, wrap, head, legend, bus } = ctx0, p = fig.payload, H = fig.spec.height || 520;
+    if (p.mark === "layers") { wrap.appendChild(el("div", { class: "vm-note", text: "This 3D view needs the WebGL renderer (viromosaic-gl.js), which is not loaded on this page." }));
+      return { draw() {}, resize() {}, canvas: () => el("canvas"), filterable: false }; }
+    const cv = makeCanvas(wrap, H), c = cv.c, AX = p.axes, mark = p.mark;
+    const pct = a => a.unit === "%";
+    // ---- world -> normalised [-1, 1] per axis
+    function prep(a, vals, zeroBase) {
+      const cats = a.categories, lgF = a.floor ? Math.log10(a.floor) : null;
+      const w = v => cats ? v : a.log ? (v > 0 ? Math.log10(v) : (lgF !== null && v === 0 ? lgF : NaN)) : v;
+      let lo = Infinity, hi = -Infinity;
+      if (cats) { lo = -0.5; hi = cats.length - 0.5; }
+      else { for (const v of vals) { const t = w(v); if (isFinite(t)) { lo = Math.min(lo, t); hi = Math.max(hi, t); } }
+        if (!isFinite(lo)) { lo = 0; hi = 1; }
+        if (pct(a)) { lo = 0; hi = Math.max(1, hi); }
+        else if (zeroBase) lo = Math.min(0, lo);
+        if (hi === lo) { lo -= 0.5; hi += 0.5; }
+        if (!a.log && !pct(a)) { const pad = (hi - lo) * 0.04; if (!zeroBase) lo -= pad; hi += pad; } }
+      const norm = t => (t - lo) / (hi - lo) * 2 - 1;
+      const ints = !cats && !a.log && vals.length > 0 && Array.from(vals).every(v => v === null || !isFinite(v) || Number.isInteger(+v));
+      return { a, w, lo, hi, norm, n: v => norm(w(v)), ints };
+    }
+    let all = { x: [], y: [], z: [] };
+    if (mark === "lines") p.series.forEach(s => { all.x.push(...s.x); all.y.push(...s.y); all.z.push(...s.z.filter(v => v !== null)); });
+    else all = { x: p.x, y: p.y, z: p.z };
+    const S = { x: prep(AX.x, all.x), y: prep(AX.y, all.y), z: prep(AX.z, all.z, mark !== "points") };
+    // ---- camera
+    const HOME = { yaw: -0.65, pitch: 0.42, zoom: 1, persp: true };
+    let cam = Object.assign({}, HOME);
+    function rot(x, y, z) {
+      const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+      const x1 = x * cy - y * sy, y1 = x * sy + y * cy;
+      return [x1, y1 * cp - z * sp, y1 * sp + z * cp];          // [screen x, depth (far +), screen up]
+    }
+    const M = { l: 30, r: 30, t: 22, b: 30 };
+    function proj(x, y, z) {
+      const [a, d, u] = rot(x, y, z), W = cv.w - M.l - M.r, Hh = H - M.t - M.b;
+      const s = Math.min(W, Hh) * 0.3 * cam.zoom, f = cam.persp ? 5 / (5 + d) : 1;
+      return [M.l + W / 2 + a * s * f, M.t + Hh / 2 - u * s * f, d, f];
+    }
+    // ---- data in normalised coordinates
+    let N = 0, X, Y, Z;
+    if (mark !== "lines") { N = p.x.length; X = new Float32Array(N); Y = new Float32Array(N); Z = new Float32Array(N);
+      for (let i = 0; i < N; i++) { X[i] = S.x.n(p.x[i]); Y[i] = S.y.n(p.y[i]); Z[i] = S.z.n(p.z[i]); } }
+    const colors = mark === "lines" ? [] : Array.from({ length: N }, (_, i) => colorOf(p.color, i));
+    const sid = i => p.entity === "sample" ? p.ids[i] : p.entity === "pair" ? p.sample_ids[i] : null;
+    const fid = i => p.entity === "feature" ? p.ids[i] : p.entity === "pair" ? p.feature_ids[i] : null;
+    const ok = i => mark !== "points" || p.entity === "feature" || bus.allowed(sid(i));
+    const st = { mode: "rotate" };
+    let picks = [], hover = null, drag = null;
+    function shade(col, k) {
+      const m = /rgb\((\d+),(\d+),(\d+)\)/.exec(col) || /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(col);
+      if (!m) return col; const v = m.slice(1, 4).map(t => col[0] === "#" ? parseInt(t, 16) : +t);
+      return `rgb(${v.map(t => Math.round(t * k)).join(",")})`;
+    }
+    const valText = (a, v) => v === null || v === undefined || !isFinite(v) ? "—" : pct(a) ? (v * 100).toFixed(0) + "%" : fmt(v);
+    function relevant() { return bus.samples.size + bus.features.size > 0; }
+    function isSel(i) {
+      if (p.entity === "sample") return bus.samples.has(sid(i));
+      if (p.entity === "feature") return bus.features.has(fid(i));
+      return (!bus.samples.size || bus.samples.has(sid(i))) && (!bus.features.size || bus.features.has(fid(i)));
+    }
+    // ---- frame: back planes, grid, ticks
+    function ticks(sc) {
+      const a = sc.a;
+      if (a.categories) { const k = a.categories.length, step = Math.max(1, Math.ceil(k / 40)); const out = [];
+        for (let i = 0; i < k; i += step) out.push([i, a.categories[i]]); return out; }
+      let t = a.log ? niceTicks(Math.ceil(sc.lo), Math.floor(sc.hi), 5).filter(Number.isInteger) : niceTicks(sc.lo, sc.hi, 4);
+      if (sc.ints) t = t.filter(Number.isInteger);
+      return t.filter(v => v >= sc.lo - 1e-9 && v <= sc.hi + 1e-9).map(v => [v, a.log ? tickLabel(v, true) : pct(a) ? Math.round(v * 100) + "%" : Number.isInteger(v) ? String(v) : fmt(v)]);
+    }
+    function frame(g) {
+      const side = (ax) => { const pt = [0, 0, 0]; pt[ax] = 1; const d1 = rot(...pt)[1]; pt[ax] = -1; return rot(...pt)[1] > d1 ? -1 : 1; }; // far side
+      const far = [side(0), side(1), side(2)];
+      g.save(); g.lineWidth = 1; g.strokeStyle = css("--vm-grid");
+      const L = (a, b) => { const P = proj(...a), Q = proj(...b); g.beginPath(); g.moveTo(P[0], P[1]); g.lineTo(Q[0], Q[1]); g.stroke(); };
+      const scs = [S.x, S.y, S.z];
+      for (let ax = 0; ax < 3; ax++) for (const [v] of ticks(scs[ax])) {
+        const t = scs[ax].norm(v);
+        for (let other = 0; other < 3; other++) { if (other === ax) continue;               // grid line on the far plane of `other`
+          const free = 3 - ax - other, a = [0, 0, 0], b = [0, 0, 0];
+          a[ax] = b[ax] = t; a[other] = b[other] = far[other]; a[free] = -1; b[free] = 1; L(a, b); } }
+      g.strokeStyle = css("--vm-axis");
+      // outline of the three far planes
+      for (let ax = 0; ax < 3; ax++) { const o = [(ax + 1) % 3, (ax + 2) % 3], cs = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+        g.beginPath(); cs.forEach(([u, v], k) => { const pt = [0, 0, 0]; pt[ax] = far[ax]; pt[o[0]] = u; pt[o[1]] = v; const P = proj(...pt); k ? g.lineTo(P[0], P[1]) : g.moveTo(P[0], P[1]); });
+        g.closePath(); g.stroke(); }
+      // 'not detected' planes on log axes with a floor
+      g.setLineDash([3, 3]); g.fillStyle = css("--vm-muted"); g.font = "10px " + css("--vm-font");
+      [S.x, S.y, S.z].forEach((sc, ax) => { if (!sc.a.floor) return; const t = sc.norm(Math.log10(sc.a.floor)), o = [(ax + 1) % 3, (ax + 2) % 3];
+        g.beginPath(); [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([u, v], k) => { const pt = [0, 0, 0]; pt[ax] = t; pt[o[0]] = u; pt[o[1]] = v; const P = proj(...pt); k ? g.lineTo(P[0], P[1]) : g.moveTo(P[0], P[1]); });
+        g.closePath(); g.stroke(); const pt = [0, 0, 0]; pt[ax] = t; pt[o[0]] = 1; pt[o[1]] = 1; const P = proj(...pt); g.fillText("not detected (" + "xyz"[ax] + ")", P[0] + 3, P[1] - 3); });
+      g.setLineDash([]);
+      // ticks + titles on the near-bottom edges
+      g.fillStyle = css("--vm-muted"); g.font = "10px " + css("--vm-font");
+      const ctr = proj(0, 0, 0);
+      const edge = (ax) => {                                   // choose the edge for axis labels
+        const cand = []; const o = [0, 1, 2].filter(k => k !== ax);
+        for (const u of [-1, 1]) for (const v of [-1, 1]) { const a = [0, 0, 0]; a[o[0]] = u; a[o[1]] = v;
+          if (ax !== 2 && a[2] !== -1) continue;               // x and y labels on the floor
+          const P = proj(...a); cand.push([a, P]); }
+        if (ax === 2) cand.sort((m, n) => m[1][0] - n[1][0]); else cand.sort((m, n) => m[1][2] - n[1][2]);
+        return cand[0][0]; };
+      [S.x, S.y, S.z].forEach((sc, ax) => {
+        const base = edge(ax), a0 = base.slice(), a1 = base.slice(); a0[ax] = -1; a1[ax] = 1;
+        const P0 = proj(...a0), P1 = proj(...a1); if (Math.hypot(P1[0] - P0[0], P1[1] - P0[1]) < 24) return;   // axis seen end-on
+        const mid = [(P0[0] + P1[0]) / 2, (P0[1] + P1[1]) / 2]; let ox = mid[0] - ctr[0], oy = mid[1] - ctr[1]; const ol = Math.hypot(ox, oy) || 1; ox /= ol; oy /= ol;
+        g.textAlign = ox > 0.3 ? "left" : ox < -0.3 ? "right" : "center"; g.textBaseline = oy > 0.3 ? "top" : oy < -0.3 ? "bottom" : "middle";
+        let maxW = 0, tk = ticks(sc);
+        if (tk.length > 1) {                                   // thin labels that would overlap on screen
+          const dx = (P1[0] - P0[0]) / 2 * (sc.norm(tk[1][0]) - sc.norm(tk[0][0])), dy = (P1[1] - P0[1]) / 2 * (sc.norm(tk[1][0]) - sc.norm(tk[0][0]));
+          const gap = Math.hypot(dx, dy), ux = Math.abs(dx) / (gap || 1), uy = Math.abs(dy) / (gap || 1);
+          const need = Math.max(...tk.map(t => g.measureText(t[1]).width)) * ux + 12 * uy + 4;
+          const step = Math.max(1, Math.ceil(need / Math.max(gap, 1e-6)));
+          if (step > 1) tk = tk.filter((_, k) => k % step === 0); }
+        for (const [v, lab] of tk) { const pt = base.slice(); pt[ax] = sc.norm(v); const P = proj(...pt); g.fillText(lab, P[0] + ox * 6, P[1] + oy * 6);
+          maxW = Math.max(maxW, g.measureText(lab).width); }
+        const off = 16 + maxW * Math.abs(ox) + 14 * Math.abs(oy);              // clear the tick labels
+        g.save(); g.fillStyle = css("--vm-fg"); g.font = "11px " + css("--vm-font"); g.textAlign = "center"; g.textBaseline = "middle";
+        const tw = g.measureText(sc.a.label).width, tx = mid[0] + ox * (off + tw / 2 * Math.abs(ox)), ty = mid[1] + oy * off;
+        g.fillText(sc.a.label, Math.max(tw / 2 + 2, Math.min(cv.w - tw / 2 - 2, tx)), Math.max(8, Math.min(H - 8, ty))); g.restore(); });
+      g.restore();
+    }
+    // ---- marks
+    function draw() {
+      const g = cv.ctx; g.clearRect(0, 0, cv.w, H); frame(g); picks = [];
+      const rel = relevant();
+      if (mark === "points") {
+        const pts = []; for (let i = 0; i < N; i++) { if (!isFinite(X[i]) || !isFinite(Y[i]) || !isFinite(Z[i]) || !ok(i)) continue; const P = proj(X[i], Y[i], Z[i]); pts.push([P[2], i, P]); }
+        pts.sort((a, b) => b[0] - a[0]);
+        const r0 = p.size ? p.size / 2 : N < 2000 ? 3.6 : N < 20000 ? 2.4 : 1.6;
+        for (const [, i, P] of pts) { const sel = rel && isSel(i), r = r0 * P[3] + (sel ? 1 : 0);
+          g.globalAlpha = rel && !sel ? 0.15 : 0.9; g.fillStyle = colors[i]; g.beginPath(); g.arc(P[0], P[1], r, 0, 6.2832); g.fill();
+          if (sel) { g.globalAlpha = 1; g.strokeStyle = css("--vm-sel"); g.lineWidth = 1.2; g.stroke(); }
+          picks.push({ x: P[0], y: P[1], r: r + 3, i }); }
+        g.globalAlpha = 1;
+      } else if (mark === "bars") {
+        const kx = AX.x.categories.length, ky = AX.y.categories.length, hx = 0.38 * 2 / kx, hy = 0.38 * 2 / ky, z0 = S.z.norm(0);
+        const order = []; for (let i = 0; i < N; i++) order.push([proj(X[i], Y[i], (z0 + (isFinite(Z[i]) ? Z[i] : z0)) / 2)[2], i]);
+        order.sort((a, b) => b[0] - a[0]);
+        const faces = [[[0, 0, 1], [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], 1], [[1, 0, 0], [[1, -1, 0], [1, 1, 0], [1, 1, 1], [1, -1, 1]], 0.78],
+          [[-1, 0, 0], [[-1, -1, 0], [-1, 1, 0], [-1, 1, 1], [-1, -1, 1]], 0.78], [[0, 1, 0], [[-1, 1, 0], [1, 1, 0], [1, 1, 1], [-1, 1, 1]], 0.64],
+          [[0, -1, 0], [[-1, -1, 0], [1, -1, 0], [1, -1, 1], [-1, -1, 1]], 0.64]];
+        for (const [, i] of order) {
+          const sel = rel && isSel(i);
+          if (!isFinite(Z[i])) { g.strokeStyle = css("--vm-axis"); g.setLineDash([2, 2]); g.beginPath();
+            [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([u, v], k) => { const P = proj(X[i] + u * hx, Y[i] + v * hy, z0); k ? g.lineTo(P[0], P[1]) : g.moveTo(P[0], P[1]); }); g.closePath(); g.stroke(); g.setLineDash([]); continue; }
+          const polys = [];
+          for (const [nrm, cs, k] of faces) { if (rot(...nrm)[1] > 1e-6) continue;          // faces pointing away are hidden
+            const poly = cs.map(([u, v, w]) => proj(X[i] + u * hx, Y[i] + v * hy, w ? Z[i] : z0));
+            g.globalAlpha = rel && !sel ? 0.25 : 1; g.fillStyle = shade(colors[i], k); g.beginPath(); poly.forEach((P, j) => j ? g.lineTo(P[0], P[1]) : g.moveTo(P[0], P[1])); g.closePath(); g.fill();
+            g.strokeStyle = sel ? css("--vm-sel") : "rgba(255,255,255,0.35)"; g.lineWidth = sel ? 1.5 : 0.6; g.stroke(); polys.push(poly); }
+          picks.push({ polys, i });
+        }
+        g.globalAlpha = 1;
+      } else {
+        const segs = [], z0 = S.z.norm(Math.max(S.z.lo, Math.min(0, S.z.hi)));
+        p.series.forEach((s, k) => { const pts = s.x.map((x, t) => [S.x.n(x), S.y.n(s.y[t]), s.z[t] === null ? NaN : S.z.n(s.z[t])]);
+          for (let t = 0; t + 1 < pts.length; t++) { const a = pts[t], b = pts[t + 1]; if (!isFinite(a[2]) || !isFinite(b[2])) continue;
+            segs.push([(proj(...a)[2] + proj(...b)[2]) / 2, k, a, b]); }
+          pts.forEach((q, t) => { if (isFinite(q[2])) segs.push([proj(...q)[2] - 1e-4, k, q, null, t]); }); });
+        segs.sort((a, b) => b[0] - a[0]);
+        const selS = bus.samples;
+        for (const [, k, a, b, t] of segs) { const s = p.series[k];
+          if (b) { const A = proj(...a), B = proj(...b), A0 = proj(a[0], a[1], z0), B0 = proj(b[0], b[1], z0);
+            g.globalAlpha = 0.22; g.fillStyle = s.color; g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.lineTo(B0[0], B0[1]); g.lineTo(A0[0], A0[1]); g.closePath(); g.fill();
+            g.globalAlpha = 1; g.strokeStyle = s.color; g.lineWidth = 2.4; g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.stroke(); }
+          else { const P = proj(...a), sel = selS.size && s.sample_ids[t].some(x => selS.has(x));
+            g.fillStyle = s.color; g.beginPath(); g.arc(P[0], P[1], 3.6 * P[3] + (sel ? 1.5 : 0), 0, 6.2832); g.fill();
+            if (sel) { g.strokeStyle = css("--vm-sel"); g.lineWidth = 1.5; g.stroke(); }
+            picks.push({ x: P[0], y: P[1], r: 8, k, t }); } }
+      }
+      if (hover) { g.strokeStyle = css("--vm-fg"); g.lineWidth = 1.5;
+        if (hover.polys) hover.polys.forEach(poly => { g.beginPath(); poly.forEach((P, j) => j ? g.lineTo(P[0], P[1]) : g.moveTo(P[0], P[1])); g.closePath(); g.stroke(); });
+        else { g.beginPath(); g.arc(hover.x, hover.y, 6, 0, 6.2832); g.stroke(); } }
+      if (drag && drag.kind === "box") { g.strokeStyle = css("--vm-sel"); g.setLineDash([4, 3]); g.strokeRect(drag.x0, drag.y0, drag.x - drag.x0, drag.y - drag.y0); g.setLineDash([]); }
+    }
+    function pick(mx, my) {
+      for (let j = picks.length - 1; j >= 0; j--) { const q = picks[j];          // last drawn = nearest the viewer
+        if (q.polys) { if (q.polys.some(poly => pointInPoly(mx, my, poly.map(P => [P[0], P[1]])))) return q; }
+        else if ((q.x - mx) ** 2 + (q.y - my) ** 2 <= q.r * q.r) return q; }
+      return null;
+    }
+    function hoverHtml(q) {
+      if (mark === "lines") { const s = p.series[q.k], tl = AX.x.categories ? AX.x.categories[s.x[q.t]] : s.x[q.t];
+        return tipTable(s.name, [[AX.x.label, tl], [AX.z.label, valText(AX.z, s.z[q.t])], ["observed samples", s.n[q.t]], ["samples", s.n_samples[q.t]]]); }
+      const i = q.i, rows = [];
+      if (mark === "bars") rows.push([AX.x.label, AX.x.categories[p.x[i]]], [AX.z.label, valText(AX.z, p.z[i])]);
+      else ["x", "y", "z"].forEach(k => rows.push([AX[k].label, p[k][i] === 0 && AX[k].log ? "not detected" : p[k][i]]));
+      if (p.color && mark === "points") rows.push([p.color.name, p.color.type === "categorical" ? (p.color.codes[i] >= 0 ? p.color.categories[p.color.codes[i]] : "NA") : p.color.values[i]]);
+      for (const k in (p.hover || {})) rows.push([k, p.hover[k][i]]);
+      return tipTable(p.entity === "pair" ? `${p.sample_ids[i]} · ${p.feature_ids[i]}` : p.ids[i], rows);
+    }
+    function selectIdx(idx, mode) { const Ss = [], F = [];
+      idx.forEach(i => { const s = sid(i), f = fid(i); if (s !== null) Ss.push(s); if (f !== null) F.push(f); });
+      bus.set(p.entity === "feature" ? undefined : Ss, p.entity === "sample" ? undefined : F, mode); }
+    function selectPick(q, mode) {
+      if (mark === "lines") bus.set(p.series[q.k].sample_ids[q.t], undefined, mode); else selectIdx([q.i], mode); }
+    // ---- interaction
+    c.addEventListener("mousedown", ev => { const [mx, my] = pos(ev, c);
+      drag = st.mode === "box" && mark === "points" ? { kind: "box", x0: mx, y0: my, x: mx, y: my, moved: false }
+        : { kind: "rot", mx, my, yaw: cam.yaw, pitch: cam.pitch, moved: false }; });
+    window.addEventListener("mousemove", ev => { if (!drag) return; const [mx, my] = pos(ev, c);
+      if (Math.abs(mx - (drag.mx ?? drag.x0)) + Math.abs(my - (drag.my ?? drag.y0)) > 3) drag.moved = true;
+      if (drag.kind === "rot" && drag.moved) { cam.persp = true; cam.yaw = drag.yaw + (mx - drag.mx) * 0.01;
+        cam.pitch = Math.max(-1.5707, Math.min(1.5707, drag.pitch + (my - drag.my) * 0.01)); }
+      else if (drag.kind === "box") { drag.x = mx; drag.y = my; }
+      draw(); });
+    window.addEventListener("mouseup", ev => { if (!drag) return; const d = drag; drag = null;
+      if (!d.moved) { const [mx, my] = pos(ev, c), q = pick(mx, my); if (q) selectPick(q, ev.shiftKey ? "toggle" : "replace"); else if (!ev.shiftKey) bus.clear(); return; }
+      if (d.kind === "box") { const xa = Math.min(d.x0, d.x), xb = Math.max(d.x0, d.x), ya = Math.min(d.y0, d.y), yb = Math.max(d.y0, d.y);
+        selectIdx(picks.filter(q => q.x >= xa && q.x <= xb && q.y >= ya && q.y <= yb).map(q => q.i), ev.shiftKey ? "add" : "replace"); }
+      draw(); });
+    c.addEventListener("mousemove", ev => { if (drag) return; const [mx, my] = pos(ev, c), q = pick(mx, my);
+      if (q !== hover) { hover = q; draw(); } tip(ev, q ? hoverHtml(q) : null); });
+    c.addEventListener("mouseleave", () => { hover = null; tip(null, null); draw(); });
+    c.addEventListener("wheel", ev => { ev.preventDefault(); cam.zoom = Math.max(0.3, Math.min(8, cam.zoom * Math.exp(-ev.deltaY * 0.0015))); draw(); }, { passive: false });
+    c.addEventListener("dblclick", () => { cam = Object.assign({}, HOME); draw(); });
+    if (mark === "points") modeButtons(head, [["rotate", "⟳", "Drag to rotate (wheel zooms, double-click resets)"], ["box", "▭", "Box select in the current view (shift = add)"]], st);
+    const PRESETS = { "3D": HOME, XY: { yaw: 0, pitch: 1.5707, persp: false }, XZ: { yaw: 0, pitch: 0, persp: false }, YZ: { yaw: -1.5707, pitch: 0, persp: false } };
+    Object.keys(PRESETS).forEach(k => head.insertBefore(el("button", { class: "vm-btn", text: k,
+      title: k === "3D" ? "Back to the 3D view" : `Exact 2D projection onto ${k[0].toLowerCase()} and ${k[1].toLowerCase()}`,
+      onclick: () => { cam = Object.assign({}, cam, PRESETS[k], { zoom: 1 }); draw(); } }), head.querySelector(".vm-tools")));
+    if (mark === "lines") { legend.appendChild(el("span", { text: AX.y.label + ":" }));
+      p.series.forEach(s => legend.appendChild(el("span", { class: "vm-click", title: "Click to select these samples",
+        onclick: () => bus.set([].concat(...s.sample_ids), undefined, "replace") }, [el("i", { style: `background:${s.color}` }), s.name]))); }
+    else legendFor(legend, p.color, bus, mark === "points" && p.color && p.color.type === "categorical" ? cat => {
+      const idx = []; for (let i = 0; i < N; i++) if (p.color.codes[i] === cat && ok(i)) idx.push(i); selectIdx(idx, "replace"); } : null);
+    legend.appendChild(el("span", { text: "drag rotates · wheel zooms · XY/XZ/YZ give exact 2D projections" }));
+    bus.on(draw);
+    draw();
+    return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c, filterable: mark === "points" && p.entity !== "feature" };
+  }
+
+  // ============================================================== ENRICHMENT
+  // Classic GSEA plot: running enrichment score, member ticks (leading edge dark), ranked metric.
+  function gseaView(ctx0) {
+    const { fig, wrap, head, legend, bus } = ctx0, p = fig.payload, H = fig.spec.height || 460;
+    const cv = makeCanvas(wrap, H), c = cv.c, M = { l: 62, r: 16, t: 12, b: 40 };
+    const N = p.n, X = p.x, hits = p.hits, lead = p.hit_lead;
+    let hover = null;
+    const lay = () => { const w = cv.w - M.l - M.r, h = H - M.t - M.b; return { w, top: { y: M.t, h: h * 0.6 }, tick: { y: M.t + h * 0.62, h: h * 0.1 }, met: { y: M.t + h * 0.74, h: h * 0.26 } }; };
+    const px = (L, r) => M.l + r / Math.max(N - 1, 1) * L.w;
+    let r0 = Infinity, r1 = -Infinity, m0 = Infinity, m1 = -Infinity;
+    for (let i = 0; i < X.length; i++) { r0 = Math.min(r0, p.running[i]); r1 = Math.max(r1, p.running[i]); m0 = Math.min(m0, p.metric[i]); m1 = Math.max(m1, p.metric[i]); }
+    r0 = Math.min(r0, 0); r1 = Math.max(r1, 0); m0 = Math.min(m0, 0); m1 = Math.max(m1, 0);
+    const py = (b, lo, hi, v) => b.y + b.h - (v - lo) / ((hi - lo) || 1) * b.h;
+    function draw() {
+      const g = cv.ctx, L = lay(); g.clearRect(0, 0, cv.w, H);
+      g.font = "11px " + css("--vm-font");
+      // running ES
+      g.strokeStyle = css("--vm-grid"); g.lineWidth = 1;
+      niceTicks(r0, r1, 4).forEach(v => { const y = py(L.top, r0, r1, v); g.beginPath(); g.moveTo(M.l, y); g.lineTo(M.l + L.w, y); g.stroke();
+        g.fillStyle = css("--vm-muted"); g.textAlign = "right"; g.textBaseline = "middle"; g.fillText(fmt(v), M.l - 6, y); });
+      const y0 = py(L.top, r0, r1, 0); g.strokeStyle = css("--vm-axis"); g.beginPath(); g.moveTo(M.l, y0); g.lineTo(M.l + L.w, y0); g.stroke();
+      g.strokeStyle = "#1a7f37"; g.lineWidth = 2; g.beginPath();
+      for (let i = 0; i < X.length; i++) { const x = px(L, X[i]), y = py(L.top, r0, r1, p.running[i]); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke();
+      // ticks
+      const selF = bus.features;
+      for (let k = 0; k < hits.length; k++) { const x = px(L, hits[k]), sel = selF.size && selF.has(p.hit_ids[k]);
+        g.strokeStyle = sel ? css("--vm-sel") : lead[k] ? css("--vm-fg") : css("--vm-axis"); g.lineWidth = sel ? 2 : 1;
+        g.beginPath(); g.moveTo(x + .5, L.tick.y); g.lineTo(x + .5, L.tick.y + L.tick.h); g.stroke(); }
+      // metric
+      const ym = py(L.met, m0, m1, 0); g.fillStyle = css("--vm-axis"); g.globalAlpha = 0.6; g.beginPath(); g.moveTo(M.l, ym);
+      for (let i = 0; i < X.length; i++) g.lineTo(px(L, X[i]), py(L.met, m0, m1, p.metric[i]));
+      g.lineTo(M.l + L.w, ym); g.closePath(); g.fill(); g.globalAlpha = 1;
+      g.fillStyle = css("--vm-muted"); g.textAlign = "right"; g.textBaseline = "middle";
+      [m0, m1].forEach(v => g.fillText(fmt(v), M.l - 6, py(L.met, m0, m1, v)));
+      g.textAlign = "left"; g.textBaseline = "top"; g.fillText(`higher in ${p.a}`, M.l, L.met.y + L.met.h + 6);
+      g.textAlign = "right"; g.fillText(`higher in ${p.b}`, M.l + L.w, L.met.y + L.met.h + 6);
+      g.textAlign = "center"; g.fillStyle = css("--vm-fg"); g.fillText(`rank (${N.toLocaleString()} viruses)`, M.l + L.w / 2, L.met.y + L.met.h + 6);
+      g.save(); g.translate(16, L.top.y + L.top.h / 2); g.rotate(-Math.PI / 2); g.textAlign = "center"; g.fillText("enrichment score", 0, 0); g.restore();
+      const s = p.stats, txt = s.NES !== null && s.NES !== undefined ? `NES ${s.NES.toFixed(2)} · p ${fmt(s.pvalue)} · q ${fmt(s.qvalue)}` : `ES ${s.ES.toFixed(2)}`;
+      g.textAlign = "right"; g.textBaseline = "top"; g.font = "600 12px " + css("--vm-font"); g.fillText(txt, M.l + L.w - 4, L.top.y + 4);
+      if (hover) { g.strokeStyle = css("--vm-fg"); g.lineWidth = 1.5; const x = px(L, hits[hover.k]); g.strokeRect(x - 3, L.tick.y - 2, 6, L.tick.h + 4); }
+    }
+    function at(mx, my) { const L = lay(); if (my < L.tick.y - 4 || my > L.tick.y + L.tick.h + 4) return null;
+      let best = -1, bd = 6; for (let k = 0; k < hits.length; k++) { const d = Math.abs(px(L, hits[k]) - mx); if (d < bd) { bd = d; best = k; } } return best >= 0 ? { k: best } : null; }
+    c.addEventListener("mousemove", ev => { const [mx, my] = pos(ev, c), h = at(mx, my); hover = h; draw();
+      tip(ev, h ? tipTable(p.hit_ids[h.k], [["rank", hits[h.k] + 1], ["leading edge", lead[h.k] ? "yes" : "no"]]) : null); });
+    c.addEventListener("mouseleave", () => { hover = null; tip(null, null); draw(); });
+    c.addEventListener("click", ev => { const [mx, my] = pos(ev, c), h = at(mx, my);
+      if (h) bus.set(undefined, [p.hit_ids[h.k]], ev.shiftKey ? "toggle" : "replace"); });
+    const sel = (ids, t) => head.insertBefore(el("button", { class: "vm-btn", text: t, onclick: () => bus.set(undefined, ids, "replace") }), head.querySelector(".vm-tools"));
+    sel(p.hit_ids.filter((_, k) => lead[k]), "Leading edge"); sel(p.members, "All members");
+    legend.appendChild(el("span", { text: `${p.set}: ${p.members.length} viruses · dark ticks = leading edge · click a tick to select it` }));
+    bus.on(draw);
+    return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c, filterable: false };
+  }
+
+  // Dot matrix: rows × columns, colour = value (diverging), size = significance / magnitude.
+  function dotmatrixView(ctx0) {
+    const { fig, wrap, legend, bus } = ctx0, p = fig.payload, R = p.rows.length, C = p.cols.length, H = fig.spec.height || 300;
+    const cv = makeCanvas(wrap, H), c = cv.c;
+    const g0 = cv.ctx; g0.font = "11px " + css("--vm-font");
+    const lw = Math.min(260, Math.max(...p.rows.map(r => g0.measureText(String(r)).width), 40) + 14);
+    const cwMax = Math.max(...p.cols.map(x => g0.measureText(String(x)).width), 30);
+    const M = { l: lw, r: 16, t: 10, b: Math.min(140, cwMax * 0.75 + 20) };
+    let smax = 0; for (const v of p.size) if (isFinite(v)) smax = Math.max(smax, v); smax = smax || 1;
+    let hover = null;
+    const lay = () => { const w = cv.w - M.l - M.r, h = H - M.t - M.b; return { cw: w / Math.max(C, 1), rh: h / Math.max(R, 1) }; };
+    const color = v => cmapCss(p.cmap, (v - p.vmin) / ((p.vmax - p.vmin) || 1));
+    function draw() {
+      const g = cv.ctx, L = lay(); g.clearRect(0, 0, cv.w, H); g.font = "11px " + css("--vm-font");
+      const rmax = Math.max(3, Math.min(L.cw, L.rh) * 0.45);
+      const selRow = r => p.row_members && bus.features.size && p.row_members[r].length && p.row_members[r].every(f => bus.features.has(f));
+      const selCol = k => p.col_entity === "sample" && bus.samples.has(p.cols[k]);
+      for (let r = 0; r < R; r++) {
+        const y = M.t + (r + 0.5) * L.rh;
+        g.strokeStyle = css("--vm-grid"); g.lineWidth = 1; g.beginPath(); g.moveTo(M.l, y); g.lineTo(cv.w - M.r, y); g.stroke();
+        g.fillStyle = selRow(r) ? css("--vm-sel") : css("--vm-fg"); g.textAlign = "right"; g.textBaseline = "middle"; g.fillText(String(p.rows[r]), M.l - 8, y);
+        for (let k = 0; k < C; k++) {
+          const v = p.values[r * C + k], s = p.size[r * C + k], x = M.l + (k + 0.5) * L.cw;
+          if (!isFinite(v)) { g.fillStyle = css("--vm-grid"); g.beginPath(); g.arc(x, y, 2, 0, 6.2832); g.fill(); continue; }
+          const rad = 2 + (rmax - 2) * Math.sqrt(Math.max(0, s) / smax);
+          g.fillStyle = color(v); g.beginPath(); g.arc(x, y, rad, 0, 6.2832); g.fill();
+          if (p.outline[r * C + k] || selCol(k)) { g.strokeStyle = selCol(k) ? css("--vm-sel") : css("--vm-fg"); g.lineWidth = selCol(k) ? 2 : 1.2; g.stroke(); }
+        }
+      }
+      g.fillStyle = css("--vm-fg");
+      for (let k = 0; k < C; k++) { const x = M.l + (k + 0.5) * L.cw; g.save(); g.translate(x, H - M.b + 8); g.rotate(-0.7);
+        g.textAlign = "right"; g.textBaseline = "middle"; g.fillStyle = selCol(k) ? css("--vm-sel") : css("--vm-fg"); g.fillText(String(p.cols[k]), 0, 0); g.restore(); }
+      if (hover) { const x = M.l + (hover.k + 0.5) * L.cw, y = M.t + (hover.r + 0.5) * L.rh; g.strokeStyle = css("--vm-fg"); g.lineWidth = 1; g.strokeRect(x - L.cw / 2 + 1, y - L.rh / 2 + 1, L.cw - 2, L.rh - 2); }
+    }
+    function at(mx, my) { const L = lay(), k = Math.floor((mx - M.l) / L.cw), r = Math.floor((my - M.t) / L.rh);
+      return { r: r >= 0 && r < R ? r : -1, k: k >= 0 && k < C && mx >= M.l ? k : -1 }; }
+    c.addEventListener("mousemove", ev => { const [mx, my] = pos(ev, c), h = at(mx, my);
+      if (h.r < 0 || h.k < 0) { hover = null; tip(null, null); draw(); return; }
+      hover = h; draw();
+      tip(ev, tipTable(`${p.rows[h.r]} · ${p.cols[h.k]}`, [[p.value_label, p.values[h.r * C + h.k]], [p.size_label, p.size[h.r * C + h.k]]])); });
+    c.addEventListener("mouseleave", () => { hover = null; tip(null, null); draw(); });
+    c.addEventListener("click", ev => { const [mx, my] = pos(ev, c), h = at(mx, my), mode = ev.shiftKey ? "add" : "replace";
+      if (p.col_entity === "sample" && h.k >= 0) bus.set([p.cols[h.k]], undefined, ev.shiftKey ? "toggle" : "replace");
+      else if (p.row_members && h.r >= 0 && p.row_members[h.r].length) bus.set(undefined, p.row_members[h.r], mode); });
+    legend.appendChild(el("span", {}, [p.value_label + ": " + fmt(p.vmin), el("i", { class: "vm-ramp", style: `background:${rampCss(p.cmap)}` }), fmt(p.vmax)]));
+    legend.appendChild(el("span", { text: `dot size = ${p.size_label} · outlined = significant` }));
+    bus.on(draw);
+    return { draw, resize: () => { cv.resize(); draw(); }, canvas: () => c, filterable: false };
+  }
+
   // ================================================================ PANELS
   const VIEWS = { heatmap: heatmapView, embedding: scatterView, prevalence: scatterView, modality_comparison: scatterView,
     associations: scatterView, composition: compositionView, diversity: diversityView, rank_abundance: rankView,
-    lines: linesView, upset: upsetView, tree: treeView, trajectories: trajView, geomap: geoView, anatomy: anatomyView, genome: genomeView, msa: msaView };
+    lines: linesView, upset: upsetView, tree: treeView, trajectories: trajView, geomap: geoView, anatomy: anatomyView, genome: genomeView, msa: msaView, scene3d: sceneView, gsea: gseaView, dotmatrix: dotmatrixView };
 
   function provenancePanel(fig) {
     const s = fig.spec, box = el("div", { class: "vm-prov" });

@@ -103,6 +103,8 @@ nav:
       - Which features remain unclassified?: workflows/unclassified.md
       - How do populations respond to an exposure?: workflows/exposure.md
       - Working at scale: workflows/scale.md
+      - Are pathogen, commensal or phage sets enriched?: workflows/enrichment.md
+      - When is a 3D view worth it?: workflows/three_d.md
   - Importing data:
       - Generic tables: importing/tables.md
       - Pipeline adapters: importing/adapters.md
@@ -124,6 +126,7 @@ nav:
       - viromosaic.pp: api/pp.md
       - viromosaic.tl: api/tl.md
       - viromosaic.stats: api/stats.md
+      - viromosaic.enrich: api/enrich.md
       - viromosaic.pl: api/pl.md
       - viromosaic.phylo: api/phylo.md
       - viromosaic.report: api/report.md

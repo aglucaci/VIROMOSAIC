@@ -20,6 +20,8 @@ biology.
 | Which features remain unclassified? | `taxonomy_labels`, `aggregate`, `pl.composition` | [Unclassified](unclassified.md) |
 | How do populations respond to an exposure? | `pl.trajectories` | [Exposure response](exposure.md) |
 | My data are large | sparse paths, `vm.serve`, tiles | [Working at scale](scale.md) |
+| Is a whole group of viruses (pathogens, commensals, phages of one host) enriched? | `enrich.gsea`, `enrich.score_samples`, `pl.gsea_plot`, `pl.enrichment_map` | [Virus set enrichment](enrichment.md) |
+| Does a third axis add information? | `pl.embedding3d`, `pl.modality_comparison3d`, `pl.trajectories3d`, `pl.prevalence3d` | [3D views](three_d.md) |
 
 ## Common caveats
 

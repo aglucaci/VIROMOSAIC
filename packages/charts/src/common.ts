@@ -53,6 +53,7 @@ const esc = (s: unknown) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "
 export function fmt(v: unknown): string {
   if (v === null || v === undefined || (typeof v === "number" && !Number.isFinite(v))) return "—";
   if (typeof v !== "number") return String(v);
+  if (Number.isInteger(v) && Math.abs(v) < 1e9) return v.toLocaleString("en-US");
   const a = Math.abs(v);
   if (a !== 0 && (a < 1e-3 || a >= 1e5)) return v.toExponential(2);
   return a >= 100 ? v.toFixed(0) : a >= 1 ? v.toFixed(2) : v.toPrecision(3);

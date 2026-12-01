@@ -94,6 +94,9 @@
    "datasets": {
     "kind": "module"
    },
+   "enrich": {
+    "kind": "module"
+   },
    "explore": {
     "kind": "function",
     "signature": "(data: 'MosaicData', *, views: 'list[Figure] | None' = None, groupby: 'str | None' = None, modality: 'str | None' = None, output=None, open_browser: 'bool' = True, serve: 'bool' = False, host: 'str' = '127.0.0.1', port: 'int' = 8765, title: 'str | None' = None) -> 'Path'"
@@ -283,6 +286,10 @@
    "synthetic": {
     "kind": "function",
     "signature": "(n_participants: 'int' = 40, visits: 'int' = 3, n_features: 'int' = 600, sites=('gut', 'oral', 'skin'), seed: 'int' = 0, with_rna: 'bool' = True, with_proteomics: 'bool' = True, missing_rate: 'float' = 0.002) -> 'MosaicData'"
+   },
+   "synthetic_cohorts": {
+    "kind": "function",
+    "signature": "(n_cohorts: 'int' = 3, participants_per_cohort: 'int' = 24, visits: 'int' = 2, seed: 'int' = 0, effects: 'bool' = True) -> 'MosaicData'"
    },
    "synthetic_large": {
     "kind": "function",
@@ -494,6 +501,10 @@
     "kind": "function",
     "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, layer: 'str' = 'raw', rank: 'str' = 'family', groupby: 'str | None' = None, top_n: 'int' = 10, relative: 'bool' = True, sort_by: 'str | None' = None, title: 'str | None' = None, height: 'int' = 420) -> 'Figure'"
    },
+   "coverage3d": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, seqid: 'str | None' = None, samples=None, groupby: 'str | None' = None, bins: 'int' = 200, max_samples: 'int' = 150, log: 'bool' = True, cmap: 'str' = 'magma', title: 'str | None' = None, height: 'int' = 560) -> 'Figure'"
+   },
    "custom": {
     "kind": "function",
     "signature": "(name: 'str', *args, title: 'str | None' = None, height: 'int' = 440, **kwargs) -> 'Figure'"
@@ -510,6 +521,18 @@
     "kind": "function",
     "signature": "(data: 'MosaicData', *, basis: 'str' = 'pcoa', color: 'str | None' = None, components=(1, 2), hover=None, cmap: 'str' = 'viridis', point_size: 'float | None' = None, title: 'str | None' = None, height: 'int' = 480) -> 'Figure'"
    },
+   "embedding3d": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, basis: 'str' = 'pcoa', components=(1, 2, 3), color: 'str | None' = None, hover=None, cmap: 'str' = 'viridis', point_size: 'float | None' = None, max_points: 'int' = 30000, random_state: 'int' = 0, title: 'str | None' = None, height: 'int' = 520) -> 'Figure'"
+   },
+   "embedding_terrain": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, feature: 'str', basis: 'str' = 'pcoa', components=(1, 2), value: 'str' = 'detection', modality: 'str | None' = None, layer: 'str | None' = None, grid: 'int' = 64, bandwidth: 'float | None' = None, min_support: 'float' = 1.0, cmap: 'str' = 'viridis', title: 'str | None' = None, height: 'int' = 560) -> 'Figure'"
+   },
+   "enrichment_map": {
+    "kind": "function",
+    "signature": "(results, *, value: 'str' = 'NES', q: 'str | None' = None, max_q: 'float' = 0.25, sets=None, title: 'str | None' = None, height: 'int | None' = None) -> 'Figure'"
+   },
    "genome": {
     "kind": "function",
     "signature": "(data: 'MosaicData', *, feature: 'str', window: 'int | None' = None, samples=None, selection: 'str | None' = None, layout: 'str' = 'linear', title: 'str | None' = None, height: 'int' = 460) -> 'Figure'"
@@ -517,6 +540,14 @@
    "geo_map": {
     "kind": "function",
     "signature": "(data: 'MosaicData', *, value: 'str | None' = None, lat: 'str' = 'latitude', lon: 'str' = 'longitude', location: 'str | None' = None, boundaries=None, agg: 'str' = 'mean', cmap: 'str' = 'viridis', title: 'str | None' = None, height: 'int' = 460) -> 'Figure'"
+   },
+   "geo_map3d": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, value: 'str | None' = None, lat: 'str' = 'latitude', lon: 'str' = 'longitude', location: 'str | None' = None, boundaries=None, agg: 'str' = 'mean', cmap: 'str' = 'viridis', title: 'str | None' = None, height: 'int' = 560) -> 'Figure'"
+   },
+   "gsea_plot": {
+    "kind": "function",
+    "signature": "(result, set_name: 'str', *, title: 'str | None' = None, height: 'int' = 460) -> 'Figure'"
    },
    "heatmap": {
     "kind": "function",
@@ -526,13 +557,25 @@
     "kind": "function",
     "signature": "(data: 'MosaicData', *, x: 'str', y: 'str', x_layer: 'str | None' = None, y_layer: 'str | None' = None, color: 'str | None' = 'auto', max_points: 'int' = 60000, random_state: 'int' = 0, title: 'str | None' = None, height: 'int' = 460) -> 'Figure'"
    },
+   "modality_comparison3d": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, x: 'str', y: 'str', z: 'str', x_layer: 'str | None' = None, y_layer: 'str | None' = None, z_layer: 'str | None' = None, color: 'str | None' = 'auto', max_points: 'int' = 30000, random_state: 'int' = 0, title: 'str | None' = None, height: 'int' = 520) -> 'Figure'"
+   },
    "phylogeny": {
     "kind": "function",
     "signature": "(data: 'MosaicData', *, tree: 'str | None' = None, layout: 'str' = 'rectangular', annotations='auto', groupby: 'str | None' = None, modality: 'str | None' = None, root=None, ladderize: 'bool' = True, min_support: 'float | None' = None, prune_to_data: 'bool' = False, title: 'str | None' = None, height: 'int' = 640) -> 'Figure'"
    },
+   "phylogeny3d": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, tree: 'str | None' = None, value: 'str' = 'prevalence', modality: 'str | None' = None, color: 'str | None' = 'auto', ladderize: 'bool' = True, title: 'str | None' = None, height: 'int' = 600) -> 'Figure'"
+   },
    "prevalence": {
     "kind": "function",
     "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, layer: 'str' = 'raw', color: 'str | None' = 'auto', group: 'str | None' = None, groupby: 'str | None' = None, title: 'str | None' = None, height: 'int' = 440) -> 'Figure'"
+   },
+   "prevalence3d": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, groupby: 'str', modality: 'str | None' = None, layer: 'str | None' = None, features=None, top: 'int' = 20, cmap: 'str' = 'viridis', title: 'str | None' = None, height: 'int' = 520) -> 'Figure'"
    },
    "rank_abundance": {
     "kind": "function",
@@ -546,6 +589,14 @@
     "kind": "function",
     "signature": "(data: 'MosaicData', *, x: 'str', y: 'str', color: 'str | None' = None, xlog: 'bool' = False, ylog: 'bool' = False, hover=None, cmap: 'str' = 'viridis', title: 'str | None' = None, height: 'int' = 420) -> 'Figure'"
    },
+   "score_matrix": {
+    "kind": "function",
+    "signature": "(scores, *, samples=None, sets=None, value: 'str' = 'z', title: 'str | None' = None, height: 'int | None' = None) -> 'Figure'"
+   },
+   "set_scores": {
+    "kind": "function",
+    "signature": "(data, scores, set_name: 'str', *, groupby: 'str | None' = None, title: 'str | None' = None, height: 'int' = 400) -> 'Figure'"
+   },
    "tiled_heatmap": {
     "kind": "function",
     "signature": "(data: 'MosaicData', *, modality: 'str | None' = None, layer: 'str | None' = None, groupby: 'str | None' = None, transform: 'str | None' = None, cmap: 'str' = 'viridis', endpoint: 'str' = '/api/tiles/main', tile: 'int' = 256, title: 'str | None' = None, height: 'int' = 560) -> 'Figure'"
@@ -553,6 +604,10 @@
    "trajectories": {
     "kind": "function",
     "signature": "(data: 'MosaicData', *, feature: 'str | None' = None, rank: 'str | None' = None, taxon: 'str | None' = None, participant: 'str' = 'participant_id', time: 'str' = 'timepoint', within: 'str | None' = None, groupby: 'str | None' = None, modality: 'str | None' = None, layer: 'str | None' = None, expected_visits=None, summary: 'str | None' = 'median', title: 'str | None' = None, height: 'int' = 420) -> 'Figure'"
+   },
+   "trajectories3d": {
+    "kind": "function",
+    "signature": "(data: 'MosaicData', *, feature: 'str | None' = None, rank: 'str | None' = None, taxon: 'str | None' = None, time: 'str' = 'timepoint', site: 'str' = 'site', value: 'str' = 'abundance', summary: 'str' = 'median', modality: 'str | None' = None, layer: 'str | None' = None, title: 'str | None' = None, height: 'int' = 520) -> 'Figure'"
    },
    "upset": {
     "kind": "function",

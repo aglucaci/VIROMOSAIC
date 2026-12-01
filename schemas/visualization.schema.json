@@ -9,7 +9,7 @@
     "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$" },
     "view": {
       "type": "string",
-      "description": "Built-in renderers: heatmap, embedding, composition, diversity, prevalence, rank_abundance, modality_comparison, associations, lines, upset, heatmap_tiles, tree, trajectories, geomap, anatomy, genome, msa. Plugins may register more."
+      "description": "Built-in renderers: heatmap, embedding, composition, diversity, prevalence, rank_abundance, modality_comparison, associations, lines, upset, heatmap_tiles, tree, trajectories, geomap, anatomy, genome, msa, scene3d (3D points, bars or lines), gsea (enrichment running sum), dotmatrix. Plugins may register more."
     },
     "title": { "type": "string" },
     "data": {

@@ -54,3 +54,29 @@ Every function returns a [`Figure`](#viromosaic.pl.figure.Figure). See
 ::: viromosaic.pl.custom
     options:
       heading_level: 3
+
+## 3D views
+
+::: viromosaic.pl.three_d
+    options:
+      heading_level: 3
+      members:
+        - embedding3d
+        - modality_comparison3d
+        - trajectories3d
+        - prevalence3d
+        - geo_map3d
+        - coverage3d
+        - embedding_terrain
+        - phylogeny3d
+
+## Virus set enrichment
+
+::: viromosaic.pl.enrich
+    options:
+      heading_level: 3
+      members:
+        - gsea_plot
+        - enrichment_map
+        - score_matrix
+        - set_scores

@@ -8,7 +8,8 @@ import pandas as pd
 from .data.mosaic import MosaicData
 from .data.states import ObsState
 
-__all__ = ["synthetic", "synthetic_large", "add_synthetic_genomics", "random_tree", "BODY_SITES_SVG"]
+__all__ = ["synthetic", "synthetic_large", "synthetic_cohorts", "add_synthetic_genomics", "random_tree",
+           "BODY_SITES_SVG"]
 
 _FAMILIES = [
     # (class, order, family, genome_type, weight)
@@ -312,4 +313,104 @@ def add_synthetic_genomics(data: MosaicData, n_genomes: int = 3, n_aligned: int 
                                     "alignment": "capsid", "codon": True}
     data.uns["synthetic_genomics"] = {"genomes": feats, "note": "simulated sequences, genes, coverage, variants and selection"}
     data.provenance.record("datasets.add_synthetic_genomics", dict(n_genomes=n_genomes, n_aligned=n_aligned, seed=seed))
+    return data
+
+
+_COHORT_GROUPS = [
+    # (set label, class, family, genome_type, host_prediction, n_features, log10 base abundance, base prevalence)
+    ("pathogen", "Pisoniviricetes", "Picornaviridae", "RNA", None, 14, -0.4, 0.25),
+    ("pathogen", "Quintoviricetes", "Parvoviridae", "DNA", None, 8, -0.6, 0.2),
+    ("pathogen", "Tectiliviricetes", "Adenoviridae", "DNA", None, 8, -0.5, 0.2),
+    ("pathogen", "Pisoniviricetes", "Caliciviridae", "RNA", None, 8, -0.5, 0.15),
+    ("pathogen", "Stelpaviricetes", "Astroviridae", "RNA", None, 6, -0.6, 0.15),
+    ("pathogen", "Papovaviricetes", "Polyomaviridae", "DNA", None, 6, -0.8, 0.2),
+    ("commensal", "Chrymotiviricetes", "Anelloviridae", "DNA", None, 30, -0.2, 0.45),
+    ("commensal", "Arfiviricetes", "Redondoviridae", "DNA", None, 8, -0.6, 0.3),
+    ("phage", "Caudoviricetes", "Intestiviridae", "DNA", "Bacteroides", 30, 1.0, 0.7),
+    ("phage", "Caudoviricetes", None, "DNA", "Bacteroides", 40, 0.6, 0.55),
+    ("phage", "Caudoviricetes", None, "DNA", "Faecalibacterium", 30, 0.5, 0.5),
+    ("phage", "Caudoviricetes", None, "DNA", "Escherichia", 25, 0.3, 0.4),
+    ("phage", "Caudoviricetes", None, "DNA", "Bifidobacterium", 20, 0.4, 0.45),
+    ("phage", "Malgrandaviricetes", "Microviridae", "DNA", None, 40, 0.5, 0.5),
+    ("plant", "Alsuviricetes", "Virgaviridae", "RNA", None, 15, 0.2, 0.4),
+    ("plant", "Tolucaviricetes", "Tombusviridae", "RNA", None, 10, -0.2, 0.3),
+    ("unclassified", None, None, "unknown", None, 60, 0.0, 0.35),
+]
+
+
+def synthetic_cohorts(n_cohorts: int = 3, participants_per_cohort: int = 24, visits: int = 2, seed: int = 0,
+                      effects: bool = True) -> MosaicData:
+    """Synthetic multi-cohort gut virome for virus set enrichment demos and tests.
+
+    Cohorts ``cohort_1``..``cohort_n``, each with case and control participants sampled at
+    ``visits`` visits. Features carry family, class, genome type and predicted bacterial host.
+    With ``effects=True`` these effects are planted (and only these):
+
+    * cases have more viruses from human-pathogen families (all cohorts, both visits);
+    * ``cohort_3`` has more anelloviruses (commensal eukaryotic) than the other cohorts;
+    * ``cohort_2`` has more plant viruses (a dietary difference);
+    * in cases, *Escherichia* phages rise from visit 1 to visit 2 (a within-person change).
+
+    About 3% of cells are missing and 2% below detection; three samples were not assayed.
+    Everything is synthetic; the families are real names used as labels only.
+    """
+    rng = np.random.default_rng(seed)
+    feats, labels = [], []
+    k = 0
+    for lab, cls, fam, gt, host, n, mu, prev in _COHORT_GROUPS:
+        for _ in range(n):
+            k += 1
+            feats.append({"feature_id": f"vOTU_{k:04d}", "class": cls, "family": fam, "genome_type": gt,
+                          "host_prediction": host, "realm": _REALM.get(gt), "mu": mu + rng.normal(0, 0.35),
+                          "prev": np.clip(prev * rng.uniform(0.6, 1.4), 0.03, 0.95), "group": lab})
+    F = pd.DataFrame(feats).set_index("feature_id")
+    rows = []
+    for c in range(1, n_cohorts + 1):
+        for j in range(participants_per_cohort):
+            pid = f"C{c}_P{j + 1:02d}"
+            status = "case" if j < participants_per_cohort // 2 else "control"
+            for v in range(1, visits + 1):
+                rows.append({"sample_id": f"{pid}_V{v}", "participant_id": pid, "cohort": f"cohort_{c}",
+                             "status": status, "visit": v})
+    S = pd.DataFrame(rows).set_index("sample_id")
+    n, f = len(S), len(F)
+    person_eff = {p: rng.normal(0, 0.3, f) for p in S.participant_id.unique()}
+    logp = np.log(F["prev"].to_numpy() / (1 - F["prev"].to_numpy()))
+    X = np.zeros((n, f))
+    for i, (sid, r) in enumerate(S.iterrows()):
+        mu = F["mu"].to_numpy() + person_eff[r.participant_id] + rng.normal(0, 0.45, f)
+        lp = logp.copy()
+        if effects:
+            path = (F["group"] == "pathogen").to_numpy()
+            if r.status == "case":
+                mu[path] += 0.9
+                lp[path] += 1.2
+            if r.cohort == "cohort_3":
+                anel = (F["family"] == "Anelloviridae").to_numpy()
+                mu[anel] += 0.8
+                lp[anel] += 1.0
+            if r.cohort == "cohort_2":
+                pl = (F["group"] == "plant").to_numpy()
+                mu[pl] += 0.7
+                lp[pl] += 0.9
+            if r.status == "case" and r.visit >= 2:
+                eco = (F["host_prediction"] == "Escherichia").to_numpy()
+                mu[eco] += 0.9
+                lp[eco] += 1.0
+        det = rng.random(f) < 1 / (1 + np.exp(-lp))
+        depth = 10 ** rng.normal(0, 0.25)
+        X[i] = np.where(det, 10 ** mu * depth * 100, 0.0)
+    M = pd.DataFrame(X, index=S.index, columns=F.index).astype(object)
+    miss = rng.random((n, f)) < 0.03
+    lod = (rng.random((n, f)) < 0.02) & (X == 0)
+    M = M.mask(miss, "NA").mask(lod & ~miss, "<LOD")
+    not_run = list(S.index[rng.choice(n, 3, replace=False)])
+    M = M.drop(index=not_run)
+    data = MosaicData(samples=S, features=F.drop(columns=["mu", "prev", "group"]))
+    data.add_modality("virome", M, feature_type="viral_population", measurement="normalized_rpm",
+                      orientation="samples_by_features", na_tokens={"NA": "missing", "<LOD": "below_detection"},
+                      make_default=True)
+    data.add_taxonomy(data.features[["realm", "class", "family"]])
+    data.uns["synthetic"] = {"generator": "synthetic_cohorts", "seed": seed, "effects": effects,
+                             "not_assayed": not_run}
     return data

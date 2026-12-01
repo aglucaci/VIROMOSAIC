@@ -48,13 +48,15 @@ def render(fig, width: float | None = None, height: float | None = None, agg_sta
     plt = _mpl()
     view = fig.view
     p = fig.payload
-    w = width or (7.0 if view == "heatmap" else 5.5)
+    w = width or (7.0 if view == "heatmap" else 10.0 if view == "scene3d" else 5.5)
     h = height or (fig.spec.get("height", 450) / 100)
-    f = plt.figure(figsize=(w, h), constrained_layout=True)
+    f = plt.figure(figsize=(w, h), constrained_layout=view != "scene3d")   # 3D axes collapse under it
     if view == "heatmap":
         _heatmap(f, p, agg_stat)
     elif view in ("embedding", "prevalence", "modality_comparison", "associations"):
         _scatter(f.add_subplot(111), p)
+    elif view == "scene3d":
+        _scene3d(f, p)
     elif view == "composition":
         _composition(f.add_subplot(111), p)
     elif view == "diversity":
@@ -79,8 +81,9 @@ def render(fig, width: float | None = None, height: float | None = None, agg_sta
         _msa(f, p)
     else:
         from ..plugins import get_static_renderer
+        from .enrich import STATIC_RENDERERS
 
-        r = get_static_renderer(view)
+        r = STATIC_RENDERERS.get(view) or get_static_renderer(view)
         if r is None:
             raise NotImplementedError(f"no static renderer for view {view!r}")
         r(f, fig)
@@ -494,3 +497,236 @@ def _msa(f, p):
     if R <= 50:
         a1.set_yticklabels(p["names"], fontsize=5)
     a1.set_xlabel("Alignment column")
+
+
+# ------------------------------------------------------------------ 3D scenes
+def _axis_values(a, v):
+    """World coordinates for a scene3d axis: log10 with zeros on the floor, category index as is."""
+    v = np.array(v, dtype=float)
+    if a.get("categories"):
+        return v
+    if a.get("log"):
+        fl = a.get("floor")
+        if fl:
+            v[v == 0] = fl
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return np.where(v > 0, np.log10(v), np.nan)
+    return v
+
+
+def _axis_fmt(ax, which, a):
+    setter = getattr(ax, f"set_{which}label")
+    setter(a["label"], fontsize=8)
+    ticks = getattr(ax, f"set_{which}ticks")
+    labels = getattr(ax, f"set_{which}ticklabels")
+    if a.get("categories"):
+        cats = a["categories"]
+        step = max(1, int(np.ceil(len(cats) / 14)))
+        ticks(range(0, len(cats), step))
+        labels(cats[::step], fontsize=6)
+    elif a.get("log"):
+        lo, hi = getattr(ax, f"get_{which}lim")()
+        t = np.arange(np.ceil(lo), np.floor(hi) + 1)
+        t = t[::max(1, int(np.ceil(len(t) / 6)))]
+        ticks(t)
+        labels([f"$10^{{{int(k)}}}$" for k in t], fontsize=6)
+    elif a.get("unit") == "%":
+        from matplotlib.ticker import PercentFormatter
+
+        getattr(ax, f"{which}axis").set_major_formatter(PercentFormatter(1))
+        ax.tick_params(axis=which, labelsize=6)
+    else:
+        ax.tick_params(axis=which, labelsize=6)
+
+
+def _scene3d(f, p):
+    if p["mark"] == "layers":
+        return _scene_layers(f, p)
+    A = p["axes"]
+    mark = p["mark"]
+    f.subplots_adjust(left=0.02, right=0.97, bottom=0.12, top=0.88)
+    if mark == "points":
+        x, y, z = (_axis_values(A[k], p[k]) for k in "xyz")
+        c, legend = _colors(p.get("color"), len(x))
+        cc = list(c) if isinstance(c, np.ndarray) and c.dtype == object else c
+        s = p.get("size") or (10 if len(x) < 2000 else max(2.0, 20000 / len(x)))
+        gs = f.add_gridspec(2, 3, width_ratios=[1.6, 1, 1], wspace=0.42, hspace=0.55)
+        ax = f.add_subplot(gs[:, 0], projection="3d")
+        ax.scatter(x, y, z, c=cc, s=s, linewidths=0, alpha=0.85, depthshade=True, rasterized=len(x) > 5000)
+        for which in "xyz":
+            _axis_fmt(ax, which, A[which])
+        ax.view_init(elev=24, azim=-55)
+        for (i, j), slot in zip((("x", "y"), ("x", "z"), ("y", "z")), (gs[0, 1], gs[0, 2], gs[1, 1])):
+            a2 = f.add_subplot(slot)
+            u, v = {"x": x, "y": y, "z": z}[i], {"x": x, "y": y, "z": z}[j]
+            a2.scatter(u, v, c=cc, s=s * 0.6, linewidths=0, alpha=0.8, rasterized=len(x) > 5000)
+            for which, k in (("x", i), ("y", j)):
+                _axis_fmt(a2, which, A[k])
+            a2.set_title(f"{i.upper()}{j.upper()} projection", fontsize=7, loc="left")
+        lax = f.add_subplot(gs[1, 2])
+        lax.axis("off")
+        if legend:
+            from matplotlib.lines import Line2D
+
+            hs = [Line2D([], [], marker="o", ls="", color=col, label=str(n)) for n, col in legend[:16]]
+            lax.legend(handles=hs, title=p["color"]["name"], fontsize=6, title_fontsize=7, frameon=False, loc="center")
+        return
+    if mark == "bars":
+        x, y, z = (np.asarray(p[k], float) for k in "xyz")
+        gs = f.add_gridspec(1, 2, width_ratios=[1.5, 1], wspace=0.5)
+        ax = f.add_subplot(gs[0, 0], projection="3d")
+        cm = _cmap(p["color"]["cmap"]) if p.get("color") else None
+        ok = np.isfinite(z)
+        cols = cm(np.clip(z[ok], 0, 1)) if cm is not None else "#0072B2"
+        ax.bar3d(x[ok] - 0.38, y[ok] - 0.38, np.zeros(ok.sum()), 0.76, 0.76, z[ok], color=cols, shade=True,
+                 edgecolor="white", linewidth=0.2)
+        for which in "xyz":
+            _axis_fmt(ax, which, A[which])
+        ax.view_init(elev=28, azim=-60)
+        # the same numbers as a labelled 2D heatmap, where they can be read exactly
+        kx, ky = len(A["x"]["categories"]), len(A["y"]["categories"])
+        M = np.full((ky, kx), np.nan)
+        M[y.astype(int), x.astype(int)] = z
+        a2 = f.add_subplot(gs[0, 1])
+        a2.imshow(M, aspect="auto", cmap=cm, vmin=0, vmax=1)
+        if kx * ky <= 400:
+            for (r, q), v in np.ndenumerate(M):
+                a2.text(q, r, "–" if np.isnan(v) else f"{v * 100:.0f}", ha="center", va="center", fontsize=5.5,
+                        color="white" if (not np.isnan(v) and v < 0.55) else "black")
+        a2.set_xticks(range(kx))
+        a2.set_xticklabels(A["x"]["categories"], rotation=45, ha="right", fontsize=6)
+        a2.set_yticks(range(ky))
+        a2.set_yticklabels(A["y"]["categories"], fontsize=6)
+        a2.set_title("Same values in 2D (%)", fontsize=7, loc="left")
+        return
+    # lines: ribbons per series, plus value-vs-time in 2D
+    gs = f.add_gridspec(1, 2, width_ratios=[1.5, 1], wspace=0.35)
+    ax = f.add_subplot(gs[0, 0], projection="3d")
+    a2 = f.add_subplot(gs[0, 1])
+    f.subplots_adjust(right=0.9)
+    for s in p["series"]:
+        xs, ys = np.asarray(s["x"], float), np.asarray(s["y"], float)
+        zs = np.array([np.nan if v is None else v for v in s["z"]], float)
+        ax.plot(xs, ys, zs, color=s["color"], lw=2)
+        ax.scatter(xs, ys, zs, color=s["color"], s=10, depthshade=False)
+        for k in range(len(xs) - 1):
+            if np.isfinite(zs[k]) and np.isfinite(zs[k + 1]):
+                ax.add_collection3d(_ribbon(xs[k:k + 2], ys[k:k + 2], zs[k:k + 2], s["color"]))
+        a2.plot(xs, zs, "-o", color=s["color"], lw=1.6, ms=3, label=s["name"])
+    for which in "xyz":
+        _axis_fmt(ax, which, A[which])
+    ax.view_init(elev=22, azim=-58)
+    _axis_fmt(a2, "x", A["x"])
+    _axis_fmt(a2, "y", A["z"])
+    xs_all = np.concatenate([np.asarray(s["x"], float) for s in p["series"]]) if p["series"] else np.array([])
+    if not A["x"].get("categories") and len(xs_all) and np.allclose(xs_all, np.round(xs_all)):
+        from matplotlib.ticker import MaxNLocator
+
+        for a in (ax, a2):
+            a.xaxis.set_major_locator(MaxNLocator(integer=True))
+    a2.legend(fontsize=6, frameon=False, title=A["y"]["label"], title_fontsize=7)
+    a2.set_title("Same values in 2D", fontsize=7, loc="left")
+
+
+def _ribbon(xs, ys, zs, color):
+    from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+
+    verts = [[(xs[0], ys[0], 0), (xs[1], ys[1], 0), (xs[1], ys[1], zs[1]), (xs[0], ys[0], zs[0])]]
+    return Poly3DCollection(verts, facecolor=color, alpha=0.22, edgecolor="none")
+
+
+def _scene_layers(f, p):
+    """GPU scenes: the same normalised geometry drawn with mplot3d, plus the exact view from above."""
+    f.subplots_adjust(left=0.02, right=0.97, bottom=0.08, top=0.9)
+    gs = f.add_gridspec(1, 2, width_ratios=[1.45, 1], wspace=0.12)
+    ax = f.add_subplot(gs[0, 0], projection="3d")
+    top = f.add_subplot(gs[0, 1])
+    rgba = lambda c: np.asarray(c, float).reshape(-1, 4) / 255.0
+    for L in p["layers"]:
+        t = L["type"]
+        if t == "points":
+            P = np.asarray(L["positions"], float).reshape(-1, 3)
+            r = np.asarray(L["radius"], float)
+            s = (r if r.ndim else np.full(len(P), float(r))) ** 2 * 0.9
+            c = rgba(L["colors"])
+            ax.scatter(P[:, 0], P[:, 1], P[:, 2], s=s, c=c, edgecolors=(0.25, 0.25, 0.25, 0.5), linewidths=0.3,
+                       depthshade=False)
+            top.scatter(P[:, 0], P[:, 1], s=s, c=c, edgecolors=(0.25, 0.25, 0.25, 0.5), linewidths=0.3, zorder=3)
+        elif t == "columns":
+            P = np.asarray(L["positions"], float).reshape(-1, 3)
+            h = np.asarray(L["heights"], float)
+            w = float(L["radius"]) * 1.6
+            c = rgba(L["colors"])
+            if len(P):
+                ax.bar3d(P[:, 0] - w / 2, P[:, 1] - w / 2, P[:, 2], w, w, np.maximum(h, 1e-3), color=c, shade=True,
+                         linewidth=0)
+                order = np.argsort(h)
+                top.scatter(P[order, 0], P[order, 1], s=60, c=c[order], marker="s", edgecolors="white", linewidths=0.4,
+                            zorder=4)
+        elif t == "paths":
+            for a, c in zip(L["paths"], L["colors"]):
+                q = np.asarray(a, float).reshape(-1, 3)
+                ax.plot(q[:, 0], q[:, 1], q[:, 2], color=np.asarray(c) / 255.0, lw=0.7)
+                top.plot(q[:, 0], q[:, 1], color=np.asarray(c) / 255.0, lw=0.7, zorder=2)
+        elif t == "surface":
+            nx, ny = L["nx"], L["ny"]
+            xs, ys = np.asarray(L["xs"], float), np.asarray(L["ys"], float)
+            Z = np.asarray(L["z"], float).reshape(ny, nx)
+            C = rgba(L["colors"]).reshape(ny, nx, 4)
+            X, Y = np.meshgrid(xs, ys)
+            stride = max(1, int(np.ceil(max(nx, ny) / 90)))
+            ax.plot_surface(X, Y, np.ma.masked_invalid(Z), facecolors=C, rstride=stride, cstride=stride,
+                            linewidth=0, antialiased=False, shade=True)
+            img = C.copy()
+            img[~np.isfinite(Z)] = (1, 1, 1, 0)
+            top.imshow(img, origin="lower", extent=(xs[0], xs[-1], ys[0], ys[-1]), aspect="auto", zorder=1,
+                       interpolation="nearest")
+    fr = p["frame"]
+    E = np.asarray(fr["edges"], float).reshape(-1, 6)
+    for e in E:
+        ax.plot([e[0], e[3]], [e[1], e[4]], [e[2], e[5]], color="#9aa0a6", lw=0.6)
+    for lab in fr["labels"]:
+        x, y, z = lab["p"]
+        ax.text(x, y, z, lab["t"], fontsize=7 if lab.get("title") else 5.5, ha="center", va="center",
+                color="#1f2328" if lab.get("title") else "#6b7280")
+    ax.set_axis_off()
+    zs = float(p.get("zscale", 1.0))
+    ax.set_xlim(-1.15, 1.15); ax.set_ylim(-1.15, 1.15); ax.set_zlim(-1, -1 + 2 * zs)
+    ax.set_box_aspect((1, 1, max(zs, 0.2)))
+    cam = p.get("camera") or {}
+    ax.view_init(elev=cam.get("rotationX", 32), azim=-90 + cam.get("rotationOrbit", -35))
+    A = p["axes"]
+    top.set_xlim(-1.05, 1.05); top.set_ylim(-1.05, 1.05)
+    top.set_aspect("equal")
+    for which, key in (("x", "x"), ("y", "y")):
+        a = A[key]
+        if a["label"]:
+            getattr(top, f"set_{which}label")(a["label"], fontsize=7)
+        ticks = [lab for lab in fr["labels"] if not lab.get("title") and
+                 ((which == "x" and abs(lab["p"][1] + 1.1) < 1e-6) or (which == "y" and abs(lab["p"][0] - 1.1) < 1e-6))]
+        getattr(top, f"set_{which}ticks")([lab["p"][0 if which == "x" else 1] for lab in ticks])
+        getattr(top, f"set_{which}ticklabels")([lab["t"] for lab in ticks], fontsize=5.5)
+    if not A["x"]["label"]:
+        top.axis("off")
+    top.set_title("From above (exact)", fontsize=7, loc="left")
+    L = p.get("legend")
+    if L and L.get("type") == "continuous" and L.get("stops"):
+        from matplotlib.colors import LinearSegmentedColormap
+        from matplotlib.cm import ScalarMappable
+        from matplotlib.colors import Normalize
+
+        cm = LinearSegmentedColormap.from_list("s", L["stops"])
+        cb = f.colorbar(ScalarMappable(Normalize(L["min"], L["max"]), cm), ax=top, shrink=0.6, pad=0.02)
+        cb.set_label(L["name"], fontsize=6)
+        cb.ax.tick_params(labelsize=5)
+        if L.get("unit") == "%":
+            from matplotlib.ticker import PercentFormatter
+
+            cb.ax.yaxis.set_major_formatter(PercentFormatter(1))
+    cats = (L or {}).get("categories")
+    if cats:
+        from matplotlib.lines import Line2D
+
+        hs = [Line2D([], [], marker="s", ls="", color=c, markeredgecolor="#999", label=str(n)) for n, c in cats[:14]]
+        ax.legend(handles=hs, fontsize=5.5, frameon=False, loc="upper left", title=(L or {}).get("name") if L.get("type") == "categorical" else None,
+                  title_fontsize=6)
