@@ -27,7 +27,9 @@ def test_virus_sets_curated_split(cohorts):
     fam = cohorts.features["family"]
     assert set(fam[s["pathogen families"]]) <= enrich.HUMAN_PATHOGEN_FAMILIES
     assert set(fam[s["commensal eukaryotic"]]) == {"Anelloviridae", "Redondoviridae"}
-    assert cohorts.features.loc[s["bacteriophages"], "family"].isin(["Microviridae", "Intestiviridae", np.nan]).all()
+    phage_fam = cohorts.features.loc[s["bacteriophages"], "family"]
+    # unassigned families are None under pandas 2 (object) and NaN under pandas 3: isin([nan]) misses None
+    assert (phage_fam.isin(["Microviridae", "Intestiviridae"]) | phage_fam.isna()).all()
     assert sum(map(len, s.values())) == cohorts.modality().shape[1]          # a partition
     assert "rule" in enrich.set_table(s).columns
     big = enrich.virus_sets(cohorts, by="family", min_size=20)
