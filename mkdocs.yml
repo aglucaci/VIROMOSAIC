@@ -1,6 +1,7 @@
 site_name: VIROMOSAIC
 site_description: Scalable and interpretable visual analytics for viral metagenomics and metatranscriptomics
 site_author: Alexander Lucaci
+site_url: https://aglucaci.github.io/VIROMOSAIC/
 repo_url: https://github.com/aglucaci/VIROMOSAIC
 repo_name: aglucaci/VIROMOSAIC
 edit_uri: ""
