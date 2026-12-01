@@ -21,10 +21,10 @@ jobs:
           - { os: ubuntu-latest, python: "3.13", extras: "dev,all" }
           - { os: macos-latest, python: "3.13", extras: "dev,all" }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: "${{ matrix.python }}" }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: "22", cache: npm }
       - run: npm ci && npm run build
       - run: pip install -e ".[${{ matrix.extras }}]"
@@ -34,8 +34,8 @@ jobs:
   javascript:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with: { node-version: "22", cache: npm }
       - run: npm ci
       - run: npm run typecheck
@@ -49,8 +49,8 @@ jobs:
   docs:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - run: pip install -e ".[all]" -r docs/requirements.txt
       - run: mkdocs build --strict
@@ -58,22 +58,22 @@ jobs:
   benchmarks-smoke:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: "22", cache: npm }
       - run: npm ci && npm run build
       - run: pip install -e ".[all]"
       - run: python -m benchmarks --quick
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: benchmark-results, path: benchmarks/results/ }
 
   wheel:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - run: pip install build && python -m build
       - name: Wheel contains the assets and schemas
